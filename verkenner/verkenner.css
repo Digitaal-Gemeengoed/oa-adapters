@@ -33,3 +33,6 @@ body { font-family: system-ui, sans-serif; font-size: 15px; color: #1b1b1b; back
 .vk-batch select { font: inherit; padding: 4px; }
 .vk-batch p { margin: 0; font-size: 13px; color: #605e5c; }
 .vk-batch .knoppen { display: flex; gap: 6px; }
+.vk-opslagfout { margin: 8px 12px 4px; padding: 8px 10px; border: 1px solid #a4262c; border-radius: 4px; background: #fde7e9; color: #4f1013; font-size: 13px; display: grid; gap: 6px; }
+.vk-opslagfout p { margin: 0; line-height: 1.4; }
+.vk-opslagfout button { justify-self: start; font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid #a4262c; border-radius: 4px; background: #fff; cursor: pointer; }

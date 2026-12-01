@@ -114,7 +114,9 @@ async function laad(opnieuw = true) {
   // dan blijft het paneel staan zoals het was; alleen de lijst erboven wordt bijgewerkt.
   const blijft = !opnieuw && weg !== null && stand.bestanden.some((b) => b.id === gekozen);
   if (!stand.bestanden.some((b) => b.id === gekozen)) gekozen = stand.bestanden[0]!.id;
-  toonSelectie();
+  // Staat het formulier "Naar het platform" open en blijft het gekozen stuk, dan niet opnieuw opbouwen.
+  if (blijft && document.querySelector(".vk-batch")) meldOpslaan();
+  else toonSelectie();
   if (!blijft) toonPaneel();
   // Op de achtergrond: wat het platform weet, naar de verkenner (emblemen, kolommen).
   void bijwerken(stand.bestanden.filter((b) => b.kenmerken.identificatie));
@@ -126,6 +128,7 @@ function bestand(id = gekozen): BestandInfo {
 
 function standTekst(b: BestandInfo): string {
   const k = b.kenmerken;
+  if (b.opslaan?.fout) return "niet opgeslagen op de schijf";
   if (!k.identificatie) return "nog niet in het platform";
   return [k.objecttype, k.versie ? `versie ${k.versie}` : "", k.status, k.vergrendeld ? "vergrendeld" : "", k.persoonlijk ? "persoonlijk" : ""].filter(Boolean).join(" · ");
 }
@@ -136,10 +139,46 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, eigenschappen: Partia
   return e;
 }
 
+/** Op een netwerkschijf: lukte het terugzetten niet, dan meteen zeggen waarom. */
+function meldOpslaan() {
+  const mislukt = stand.bestanden.find((x) => x.opslaan?.fout);
+  if (mislukt) meld({ soort: "fout", tekst: `${mislukt.naam}: ${mislukt.opslaan!.fout}` });
+}
+
+/** Een blijvende melding (zolang het zo is) voor bestanden die niet op de netwerkschijf staan zoals de assistent ze wijzigde. */
+function opslagfouten(): HTMLElement | null {
+  const mislukt = stand.bestanden.filter((x) => x.opslaan?.fout);
+  if (!mislukt.length) return null;
+  const vak = el("div", { className: "vk-opslagfout", role: "alert" });
+  for (const x of mislukt) {
+    let opnieuw: HTMLButtonElement | null = null;
+    if (x.opslaan!.wacht) {
+      const knop: HTMLButtonElement = el("button", {
+          type: "button",
+          onclick: async () => {
+            knop.disabled = true;
+            try {
+              await brug.vraag("POST", `/bestand/${encodeURIComponent(x.id)}/opslaan`);
+              meld({ soort: "succes", tekst: `${x.naam} staat nu op de schijf.` });
+            } catch (e) {
+              meld({ soort: "fout", tekst: (e as Error).message });
+            }
+            await laadVolgend(false);
+          },
+        }, "Opnieuw opslaan");
+      opnieuw = knop;
+    }
+    vak.append(el("p", {}, el("strong", {}, x.naam), " ", x.opslaan!.fout!), ...(opnieuw ? [opnieuw] : []));
+  }
+  return vak;
+}
+
 function toonSelectie() {
   const sectie = document.getElementById("selectie")!;
   sectie.hidden = false;
   sectie.replaceChildren();
+  const fouten = opslagfouten();
+  if (fouten) sectie.append(fouten);
   const b = bestand();
   const meer = stand.bestanden.length > 1;
   const kop = el("div", { className: "vk-kop" }, el("h1", { title: `${b.map}/${b.naam}` }, meer ? `${stand.bestanden.length} bestanden` : b.naam));

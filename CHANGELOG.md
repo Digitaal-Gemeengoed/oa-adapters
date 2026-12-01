@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.28.0 — 2026-12-01
+
+- **Verkenner 0.4.0: werkkopie op een netwerkschijf.** Een bestand op een WebDAV-schijf haalt de assistent één keer op naar een werkkopie op de eigen computer; alle wijzigingen van één handeling (de afdruk en de documenteigenschappen) gaan daarin, en kort na de laatste wijziging gaat het bestand in één upload terug. Eerder was elke eigenschap een aparte upload (bij een MDTO-stuk tientallen); bij de documentendienst werd elke upload een (samengevoegde) versie, en een tweede upload terwijl gvfs de vorige nog verstuurde gaf "Operation not supported".
+- **Een geweigerde upload wordt opgemerkt.** gvfs meldt het niet als de server een upload weigert: schrijven en sluiten "lukken", de server houdt het oude bestand. De assistent controleert na de upload of het bestand er echt zo staat (grootte en tijd; bij twijfel de inhoud). Lukt het niet, dan blijft de werkkopie bewaard (ook na herstarten), toont het paneel een blijvende melding met de reden en de knop **Opnieuw opslaan**, en probeert de assistent het opnieuw bij de volgende wijziging, bij het starten en bij het afsluiten van Nemo.
+- **Niet overschrijven:** is het bestand op de schijf intussen door iemand anders gewijzigd, dan zet de assistent haar werkkopie niet terug en meldt ze dat.
+- Nieuw: `POST /bestand/<id>/opslaan` in de brug; tests `test/test_werkkopie.py`.
+
 ## 0.27.0 — 2026-12-01
 
 - **Verkenner 0.3.0: gewone WebDAV-schijven.** De assistent werkt ook op een gekoppelde schijf in Nemo (Nextcloud en dergelijke, via gvfs; ook smb en sftp): kolommen, emblemen, de balk en het paneel, en vastleggen. Op zo'n schijf opent Nemo geen bestanden voor kolommen en emblemen; die komen uit een lijst op de eigen computer, zolang grootte en tijd van het bestand gelijk zijn. Schrijven gaat in één keer naar de schijf.

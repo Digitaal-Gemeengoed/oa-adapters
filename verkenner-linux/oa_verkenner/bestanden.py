@@ -18,7 +18,9 @@ Een bestand wordt nooit half geschreven: eerst een kopie naast het bestand,
 dan hernoemen (zo blijft ook het origineel bij een fout heel).
 """
 
+import atexit
 import base64
+import errno
 import hashlib
 import html
 import json
@@ -27,6 +29,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import zipfile
 
 from oa_verkenner import pdf
@@ -165,6 +168,261 @@ def vernieuw_koppelingen():
     _koppelingen = None
 
 
+# ---------------------------------------------------------------------------
+# Werkkopie voor een bestand op een netwerkschijf
+# ---------------------------------------------------------------------------
+# Lezen en schrijven via gvfs gaat per bewerking over het netwerk, en elke keer
+# wegschrijven is daar een upload (bij een documentendienst: een versie). Een
+# handeling van de assistent (afdruk plus tien documenteigenschappen) zou zo
+# tien uploads worden. Daarom: één keer ophalen naar een werkkopie op deze
+# computer, alle wijzigingen daarin, en kort na de laatste wijziging in één
+# keer terug. Mislukt dat, dan blijft de werkkopie staan en meldt het paneel
+# de reden; de volgende poging is bij de volgende wijziging of bij afsluiten.
+
+WERKKOPIE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner", "werkkopie")
+WACHT = 1.5  # seconden na de laatste wijziging
+_schrijfslot = threading.RLock()  # één schrijver tegelijk (ook lokaal: geen twee herschrijvingen door elkaar)
+_kopieen = {}  # pad → {"lokaal", "merk", "vuil", "fout"}
+_timers = {}
+bij_opslaan = None  # functie(pad, fout): na terugzetten (of mislukken), voor het paneel
+_index_geladen = False
+_conflicten = {}  # pad → melding: de werkkopie is vervallen omdat het bestand elders is gewijzigd
+
+
+def _index_pad():
+    return os.path.join(WERKKOPIE, "index.json")
+
+
+def _laad_index():
+    """Werkkopieën met wijzigingen overleven een herstart van Nemo of de computer."""
+    global _index_geladen
+    if _index_geladen:
+        return
+    _index_geladen = True
+    try:
+        with open(_index_pad(), encoding="utf-8") as f:
+            for p, e in json.load(f).items():
+                if p not in _kopieen and os.path.exists(e.get("lokaal", "")):
+                    _kopieen[p] = e
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _bewaar_index():
+    try:
+        os.makedirs(WERKKOPIE, exist_ok=True)
+        tmp = _index_pad() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({p: e for p, e in _kopieen.items() if e.get("vuil")}, f)
+        os.replace(tmp, _index_pad())
+    except OSError:
+        pass
+
+
+def wachtend():
+    """Bestanden met wijzigingen die nog op de netwerkschijf moeten komen."""
+    with _schrijfslot:
+        _laad_index()
+        return [p for p, e in _kopieen.items() if e.get("vuil")]
+
+
+def _merk(pad):
+    st = os.stat(pad)
+    return [st.st_size, int(st.st_mtime)]
+
+
+def _kopie_naam(pad):
+    return os.path.join(WERKKOPIE, hashlib.sha1(os.path.abspath(pad).encode("utf-8")).hexdigest()[:20] + extensie(pad))
+
+
+def _geldige_kopie(pad):
+    """De werkkopie als die er is en nog bij het bestand hoort (of niet-opgeslagen wijzigingen heeft)."""
+    _laad_index()
+    e = _kopieen.get(pad)
+    if not e or not os.path.exists(e["lokaal"]):
+        return None
+    if e["vuil"]:
+        return e["lokaal"]
+    try:
+        return e["lokaal"] if _merk(pad) == e["merk"] else None
+    except OSError:
+        return None
+
+
+def lees_pad(pad):
+    """Waar lezen: de werkkopie als die er is, anders het bestand zelf (ook op een netwerkschijf)."""
+    if not op_afstand(pad):
+        return pad
+    with _schrijfslot:
+        return _geldige_kopie(pad) or pad
+
+
+def lokaal(pad):
+    """Een pad op deze computer met de inhoud van het bestand (op een netwerkschijf: de werkkopie, zo nodig opgehaald)."""
+    if not op_afstand(pad):
+        return pad
+    with _schrijfslot:
+        k = _geldige_kopie(pad)
+        if k:
+            return k
+        os.makedirs(WERKKOPIE, exist_ok=True)
+        doel = _kopie_naam(pad)
+        merk = _merk(pad)
+        fd, tmp = tempfile.mkstemp(prefix=".ophalen-", dir=WERKKOPIE)
+        os.close(fd)
+        try:
+            shutil.copyfile(pad, tmp)
+            os.replace(tmp, doel)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        _kopieen[pad] = {"lokaal": doel, "merk": merk, "vuil": False, "fout": None}
+        _conflicten.pop(pad, None)
+        _ruim_op()
+        return doel
+
+
+def _na_lokaal_schrijven(pad):
+    """De werkkopie is gewijzigd: kort na de laatste wijziging terugzetten."""
+    e = _kopieen.get(pad)
+    if not e:
+        return
+    e["vuil"] = True
+    _bewaar_index()
+    t = _timers.pop(pad, None)
+    if t:
+        t.cancel()
+    t = threading.Timer(WACHT, _spoel_stil, args=(pad,))
+    t.daemon = True
+    _timers[pad] = t
+    t.start()
+
+
+def _spoel_stil(pad):
+    try:
+        spoel(pad)
+    except Fout:
+        pass
+
+
+def spoel(pad=None):
+    """Werkkopieën met wijzigingen terugzetten (één, of alle). Fout bij mislukken."""
+    with _schrijfslot:
+        _laad_index()
+        paden = [pad] if pad else [p for p, e in _kopieen.items() if e["vuil"]]
+        fouten = []
+        for p in paden:
+            e = _kopieen.get(p)
+            if not e or not e["vuil"]:
+                continue
+            t = _timers.pop(p, None)
+            if t:
+                t.cancel()
+            try:
+                voor = e["merk"]
+                # Intussen door iemand anders gewijzigd? Dan niet overschrijven.
+                if voor is not None and _merk(p) != voor:
+                    e["fout"] = ("Het bestand is op de schijf gewijzigd sinds de assistent het ophaalde (door iemand anders, of in een ander programma). "
+                                 "De assistent overschrijft dat niet; haal het opnieuw op door het bestand opnieuw te kiezen, en leg de versie opnieuw vast.")
+                    e["vuil"] = False
+                    _conflicten[p] = e["fout"]
+                    os.unlink(e["lokaal"])
+                    del _kopieen[p]
+                    fouten.append((p, e["fout"]))
+                    if bij_opslaan:
+                        bij_opslaan(p, e["fout"])
+                    continue
+                with open(e["lokaal"], "rb") as van, open(p, "wb") as naar:
+                    shutil.copyfileobj(van, naar, 1 << 20)
+                # gvfs meldt een geweigerde upload niet (schrijven en sluiten "lukken", de server
+                # houdt het oude bestand): nagaan of het bestand er nu echt zo staat.
+                na = _merk(p)
+                if not _aangekomen(e["lokaal"], p, voor, na):
+                    raise OSError(errno.EREMOTEIO, "de server heeft het bestand niet opgeslagen")
+                e["vuil"] = False
+                e["fout"] = None
+                e["merk"] = na
+            except OSError as fout:
+                e["fout"] = _netwerkfout(fout)
+                fouten.append((p, e["fout"]))
+            if bij_opslaan:
+                try:
+                    bij_opslaan(p, e["fout"])
+                except Exception:  # noqa: BLE001
+                    pass
+        _bewaar_index()
+        if fouten:
+            raise Fout(502, fouten[0][1])
+
+
+def _aangekomen(lokaal_, pad, voor, na):
+    """Staat de werkkopie nu op de schijf? Grootte moet kloppen; tijd ongewijzigd en grootte als voorheen: inhoud vergelijken."""
+    if na[0] != os.path.getsize(lokaal_):
+        return False
+    if voor is None or na != voor:
+        return True
+    # Zelfde grootte én tijd als vóór de upload: alleen dan teruglezen om zeker te zijn.
+    h1, h2 = hashlib.sha256(), hashlib.sha256()
+    with open(lokaal_, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            h1.update(blok)
+    with open(pad, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            h2.update(blok)
+    return h1.digest() == h2.digest()
+
+
+def opslaan_stand(pad):
+    """Voor het paneel: wacht er nog iets op terugzetten, en ging het mis?"""
+    if pad in _conflicten:
+        return {"wacht": False, "fout": _conflicten[pad]}
+    e = _kopieen.get(pad)
+    if not e:
+        return None
+    if e["fout"]:
+        return {"wacht": e["vuil"], "fout": e["fout"]}
+    return {"wacht": True} if e["vuil"] else None
+
+
+def _netwerkfout(fout):
+    if fout.errno in (errno.EOPNOTSUPP, errno.ENOTSUP, errno.EIO, errno.EPERM, errno.EACCES, errno.EREMOTEIO):
+        return ("De netwerkschijf weigerde het bestand op te slaan (%s). De wijzigingen staan nog in de werkkopie op deze computer; "
+                "de assistent probeert het opnieuw bij de volgende wijziging. Bij de documentendienst staat de reden in het logboek van de dienst.") % (fout.strerror or fout)
+    if fout.errno == errno.ENOSPC:
+        return "De netwerkschijf is vol; het bestand kon niet worden opgeslagen. De wijzigingen staan nog in de werkkopie op deze computer."
+    return "Het bestand kon niet op de netwerkschijf worden opgeslagen: %s" % (fout.strerror or fout)
+
+
+def _ruim_op(maximaal=500 * 1024 * 1024):
+    """Oude werkkopieën weg als ze samen te groot worden (nooit een met wijzigingen)."""
+    try:
+        bestanden_ = []
+        for naam in os.listdir(WERKKOPIE):
+            q = os.path.join(WERKKOPIE, naam)
+            st = os.stat(q)
+            bestanden_.append((st.st_atime, st.st_size, q))
+    except OSError:
+        return
+    totaal = sum(x[1] for x in bestanden_)
+    vuil = {e["lokaal"] for e in _kopieen.values() if e["vuil"]}
+    for _t, grootte, q in sorted(bestanden_):
+        if totaal <= maximaal:
+            break
+        if q in vuil:
+            continue
+        try:
+            os.unlink(q)
+            totaal -= grootte
+        except OSError:
+            pass
+        for p, e in list(_kopieen.items()):
+            if e["lokaal"] == q:
+                del _kopieen[p]
+
+
+atexit.register(lambda: _spoel_stil(None))
+
+
 def controleer(pad):
     if not os.path.isfile(pad):
         raise Fout(404, "Dit bestand bestaat niet (meer): %s" % pad)
@@ -174,7 +432,7 @@ def controleer(pad):
 
 def sha256(pad):
     h = hashlib.sha256()
-    with open(pad, "rb") as f:
+    with open(lokaal(pad), "rb") as f:
         for blok in iter(lambda: f.read(1 << 20), b""):
             h.update(blok)
     return h.hexdigest()
@@ -187,7 +445,7 @@ def sha256(pad):
 
 def _lees_zip(pad, naam):
     try:
-        with zipfile.ZipFile(pad) as z:
+        with zipfile.ZipFile(lees_pad(pad)) as z:
             try:
                 return z.read(naam)
             except KeyError:
@@ -200,9 +458,15 @@ def _schrijf_zip(pad, wijzigingen):
     """Vervangt of voegt onderdelen toe (naam → bytes); de rest blijft byte voor byte gelijk."""
     if not os.access(pad, os.W_OK):
         raise Fout(403, "Je mag dit bestand niet wijzigen: %s" % os.path.basename(pad))
-    afstand = op_afstand(pad)
-    map_ = None if afstand else os.path.dirname(os.path.abspath(pad))
-    fd, tijdelijk = tempfile.mkstemp(prefix=".oa-", suffix=extensie(pad), dir=map_)
+    with _schrijfslot:
+        doel = lokaal(pad)  # op een netwerkschijf: de werkkopie
+        _schrijf_zip_in(doel, wijzigingen)
+        if doel != pad:
+            _na_lokaal_schrijven(pad)
+
+
+def _schrijf_zip_in(pad, wijzigingen):
+    fd, tijdelijk = tempfile.mkstemp(prefix=".oa-", suffix=extensie(pad), dir=os.path.dirname(os.path.abspath(pad)))
     os.close(fd)
     try:
         with zipfile.ZipFile(pad) as oud, zipfile.ZipFile(tijdelijk, "w") as nieuw:
@@ -216,7 +480,7 @@ def _schrijf_zip(pad, wijzigingen):
             for naam, data in wijzigingen.items():
                 if naam not in gedaan:
                     nieuw.writestr(naam, data, compress_type=zipfile.ZIP_DEFLATED)
-        vervang(pad, tijdelijk, afstand)
+        vervang(pad, tijdelijk, False)
     except Exception:
         try:
             os.unlink(tijdelijk)
@@ -498,7 +762,7 @@ def lees_afdruk(pad):
         if kantoor(pad):
             w = lees_eigen(pad).get(AFDRUK)
         elif soort(pad) == "pdf":
-            w = pdf.lees(pad, alleen_staart=op_afstand(pad))
+            w = pdf.lees(lees_pad(pad), alleen_staart=op_afstand(lees_pad(pad)))
     except (Fout, OSError):
         w = None
     w = w or _xattr_lees(pad, XATTR_AFDRUK)
@@ -522,7 +786,11 @@ def zet_afdruk(pad, afdruk):
             raise Fout(403, "Je mag dit bestand niet wijzigen: %s" % os.path.basename(pad))
         try:
             # In het Info-woordenboek, als incrementele update: een handtekening blijft geldig.
-            pdf.schrijf(pad, tekst, herschrijf=op_afstand(pad))
+            with _schrijfslot:
+                doel = lokaal(pad)
+                pdf.schrijf(doel, tekst)
+                if doel != pad:
+                    _na_lokaal_schrijven(pad)
             _xattr_zet(pad, XATTR_AFDRUK, tekst)
             return "bestand"
         except pdf.PdfFout:
@@ -665,7 +933,7 @@ def _odf_html(pad):
 
 def _pdf_html(pad):
     try:
-        uit = subprocess.run(["pdftotext", "-layout", "-l", "50", pad, "-"], capture_output=True, timeout=30, check=False)
+        uit = subprocess.run(["pdftotext", "-layout", "-l", "50", lokaal(pad), "-"], capture_output=True, timeout=30, check=False)
         tekst = uit.stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -673,7 +941,7 @@ def _pdf_html(pad):
 
 
 def _tekst_html(pad):
-    with open(pad, "rb") as f:
+    with open(lokaal(pad), "rb") as f:
         tekst = f.read(2 << 20).decode("utf-8", "replace")
     return "".join(_alinea(b) for b in re.split(r"\n\s*\n", tekst))
 
@@ -702,7 +970,7 @@ def bestand_base64(pad):
     controleer(pad)
     if os.path.getsize(pad) > 200 * 1024 * 1024:
         raise Fout(413, "Dit bestand is groter dan 200 MB; dat legt de assistent niet vast.")
-    with open(pad, "rb") as f:
+    with open(lokaal(pad), "rb") as f:
         return base64.b64encode(f.read()).decode("ascii")
 
 

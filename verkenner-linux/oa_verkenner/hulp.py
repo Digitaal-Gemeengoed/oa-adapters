@@ -13,6 +13,7 @@ stdin/stdout, één JSON-bericht per regel:
   terug:
     {"id": 1, "status": 200, "lichaam": {...}}
     {"gewijzigd": "/pad/naar/bestand"}      (na schrijven: Nemo ververst)
+    {"opgeslagen": "/pad", "fout": null}    (werkkopie teruggezet op de netwerkschijf, of de reden waarom niet)
 
 Een selectie wordt meteen verwerkt, in volgorde; vragen lopen parallel.
 """
@@ -22,6 +23,7 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from oa_verkenner import bestanden
 from oa_verkenner.brug import Brug
 
 
@@ -36,7 +38,11 @@ def main():
             uit.flush()
 
     brug = Brug(bij_wijziging=lambda p: schrijf({"gewijzigd": p}), ingebed=True)
+    # Na terugzetten van een werkkopie (of als dat mislukt): Nemo en het paneel bijwerken.
+    bestanden.bij_opslaan = lambda p, fout: schrijf({"opgeslagen": p, "fout": fout})
     werkers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="oa-hulp")
+    # Werkkopieën die bij een vorige keer niet op de netwerkschijf kwamen: nu opnieuw proberen.
+    werkers.submit(bestanden._spoel_stil, None)
 
     def vraag(b):
         status, lichaam = brug.antwoord(str(b.get("methode", "GET")), str(b.get("pad", "/")), b.get("lichaam"))
@@ -55,7 +61,11 @@ def main():
             schrijf({"id": b.get("id"), "status": 200, "lichaam": {}})
         elif b.get("soort") == "vraag":
             werkers.submit(vraag, b)
-    werkers.shutdown(wait=False, cancel_futures=True)
+    werkers.shutdown(wait=True, cancel_futures=True)
+    try:
+        bestanden.spoel()  # Nemo sluit: wat nog in een werkkopie staat terugzetten
+    except bestanden.Fout:
+        pass
     return 0
 
 

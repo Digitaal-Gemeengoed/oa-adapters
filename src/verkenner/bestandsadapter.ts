@@ -30,6 +30,8 @@ export interface BestandInfo {
   map: string;
   soort: "ooxml" | "odf" | "tekst" | "pdf" | "overig";
   formaat: string;
+  /** Netwerkschijf: wijzigingen wachten nog op terugzetten, of dat mislukte. */
+  opslaan?: { wacht?: boolean; fout?: string } | null;
   grootte: number;
   gewijzigd: number;
   schrijfbaar: boolean;

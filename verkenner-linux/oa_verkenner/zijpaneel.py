@@ -50,7 +50,8 @@ class BrugProces:
     maar vragen gaan met vraag_async: geen Python-threads in Nemo.
     """
 
-    def __init__(self, bij_wijziging=None):
+    def __init__(self, bij_wijziging=None, bij_opslaan=None):
+        self.bij_opslaan = bij_opslaan
         self.sleutel = secrets.token_urlsafe(32)
         self.module = None
         self.bij_wijziging = bij_wijziging
@@ -95,6 +96,9 @@ class BrugProces:
         if "gewijzigd" in b:
             if self.bij_wijziging:
                 self.bij_wijziging(b["gewijzigd"])
+        elif "opgeslagen" in b:
+            if self.bij_opslaan:
+                self.bij_opslaan(b["opgeslagen"], b.get("fout"))
         else:
             klaar = self._wacht.pop(b.get("id"), None)
             if klaar:
@@ -277,7 +281,7 @@ class Zijpaneel:
         basis = instellingen()["basis"]
         if not basis:
             raise RuntimeError("Het adres van de Office Assistent ontbreekt (instellingen.json).")
-        self.brug = BrugProces(bij_wijziging=self._bestand_gewijzigd)
+        self.brug = BrugProces(bij_wijziging=self._bestand_gewijzigd, bij_opslaan=self._opgeslagen)
         self.paneel = Paneelweergave(basis, self.brug)
         self.paneel.web.set_size_request(KLEINST, -1)
         self.rechts.pack_start(self.paneel.web, True, True, 0)
@@ -452,6 +456,12 @@ class Zijpaneel:
             GLib.source_remove(self._melden)
         self._melden = GLib.timeout_add(500, self._meld)
         return False
+
+    def _opgeslagen(self, pad, _fout):
+        # Een werkkopie ging terug naar de netwerkschijf (of niet): Nemo en het paneel bijwerken.
+        _ververs_in_nemo(pad)
+        if self.paneel is not None and self.open:
+            self.paneel.selectie_gewijzigd()
 
     def _meld(self):
         self._melden = None

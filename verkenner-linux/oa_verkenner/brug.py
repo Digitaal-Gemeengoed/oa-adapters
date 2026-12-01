@@ -105,6 +105,8 @@ class Brug:
             "schrijfbaar": os.access(p, os.W_OK),
             "kanAfdruk": b.kan_afdruk(p),
             "kenmerken": b.lees_kenmerken(p, met_afdruk=self._met_afdruk(p)),
+            # Netwerkschijf: wacht er nog iets op terugzetten, of ging dat mis?
+            "opslaan": b.opslaan_stand(p),
         }
 
     def _met_afdruk(self, p):
@@ -181,6 +183,11 @@ class Brug:
                 # De map in de verkenner, met dit bestand geselecteerd.
                 _start(["nemo", p])
                 return {}
+            if actie == "opslaan" and methode == "POST":
+                # Netwerkschijf: de werkkopie nu (opnieuw) terugzetten; een fout gaat naar het paneel.
+                b.spoel(p)
+                self._gewijzigd(p)
+                return {"opslaan": b.opslaan_stand(p)}
             if actie == "openen" and methode == "POST":
                 _start(["xdg-open", p])
                 return {}
