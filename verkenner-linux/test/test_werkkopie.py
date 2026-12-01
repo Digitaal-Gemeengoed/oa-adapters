@@ -78,6 +78,21 @@ class WerkkopieTest(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(b.lees_afdruk(self.pad)))["versie"], 5)
         self.assertTrue(lees(self.pad).startswith(voor))
         self.assertEqual(self.gemeld, [(self.pad, None)])
+        self.assertEqual([n for n in os.listdir(b.WERKKOPIE) if n != "index.json"], [], "na terugzetten is de werkkopie weg")
+
+    def test_leeskopie_wordt_opgeruimd(self):
+        k = b.lokaal(self.pad)
+        self.assertTrue(os.path.exists(k))
+        b.ruim_kopieen_op(3600)
+        self.assertTrue(os.path.exists(k), "net gebruikt: blijft")
+        b.ruim_kopieen_op(0)
+        self.assertFalse(os.path.exists(k))
+        # Met wachtende wijzigingen blijft een werkkopie altijd staan.
+        b.WACHT = 30
+        b.zet_afdruk(self.pad, {"identificatie": "abc", "versie": 1})
+        b.ruim_kopieen_op(0)
+        self.assertEqual(b.wachtend(), [self.pad])
+        self.assertTrue(os.path.exists(b._kopieen[self.pad]["lokaal"]))
 
     def test_weigering_wordt_gemeld_en_later_opnieuw(self):
         self.weigeren = True

@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.28.1 — 2026-12-01
+
+- **Verkenner 0.4.1: werkkopieën blijven niet staan.** Een werkkopie is een kopie van een document (mogelijk met persoonsgegevens). Na terugzetten op de netwerkschijf wordt ze verwijderd (echt, niet naar de prullenbak); een kopie om alleen te lezen tien minuten na het laatste gebruik; en bij het starten en afsluiten alle kopieën zonder wachtende wijzigingen. Eerder bleven ze als leescache staan tot de map groter werd dan 500 MB.
+
 ## 0.28.0 — 2026-12-01
 
 - **Verkenner 0.4.0: werkkopie op een netwerkschijf.** Een bestand op een WebDAV-schijf haalt de assistent één keer op naar een werkkopie op de eigen computer; alle wijzigingen van één handeling (de afdruk en de documenteigenschappen) gaan daarin, en kort na de laatste wijziging gaat het bestand in één upload terug. Eerder was elke eigenschap een aparte upload (bij een MDTO-stuk tientallen); bij de documentendienst werd elke upload een (samengevoegde) versie, en een tweede upload terwijl gvfs de vorige nog verstuurde gaf "Operation not supported".

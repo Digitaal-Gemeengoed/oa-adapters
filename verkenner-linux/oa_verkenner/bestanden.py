@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import zipfile
 
 from oa_verkenner import pdf
@@ -178,9 +179,15 @@ def vernieuw_koppelingen():
 # computer, alle wijzigingen daarin, en kort na de laatste wijziging in één
 # keer terug. Mislukt dat, dan blijft de werkkopie staan en meldt het paneel
 # de reden; de volgende poging is bij de volgende wijziging of bij afsluiten.
+#
+# Een werkkopie is een kopie van een document (mogelijk met persoonsgegevens)
+# en blijft niet langer dan nodig: na terugzetten wordt ze verwijderd (echt,
+# niet naar de prullenbak); een kopie om alleen te lezen na LEESTIJD, en alle
+# kopieën zonder wachtende wijzigingen bij het starten en afsluiten.
 
 WERKKOPIE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner", "werkkopie")
 WACHT = 1.5  # seconden na de laatste wijziging
+LEESTIJD = 600  # een kopie om te lezen: zoveel seconden na het laatste gebruik weg
 _schrijfslot = threading.RLock()  # één schrijver tegelijk (ook lokaal: geen twee herschrijvingen door elkaar)
 _kopieen = {}  # pad → {"lokaal", "merk", "vuil", "fout"}
 _timers = {}
@@ -264,7 +271,9 @@ def lokaal(pad):
     with _schrijfslot:
         k = _geldige_kopie(pad)
         if k:
+            _kopieen[pad]["gebruikt"] = time.time()
             return k
+        ruim_kopieen_op(LEESTIJD)
         os.makedirs(WERKKOPIE, exist_ok=True)
         doel = _kopie_naam(pad)
         merk = _merk(pad)
@@ -276,7 +285,7 @@ def lokaal(pad):
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
-        _kopieen[pad] = {"lokaal": doel, "merk": merk, "vuil": False, "fout": None}
+        _kopieen[pad] = {"lokaal": doel, "merk": merk, "vuil": False, "fout": None, "gebruikt": time.time()}
         _conflicten.pop(pad, None)
         _ruim_op()
         return doel
@@ -339,9 +348,10 @@ def spoel(pad=None):
                 na = _merk(p)
                 if not _aangekomen(e["lokaal"], p, voor, na):
                     raise OSError(errno.EREMOTEIO, "de server heeft het bestand niet opgeslagen")
-                e["vuil"] = False
-                e["fout"] = None
-                e["merk"] = na
+                # Teruggezet: de werkkopie is niet meer nodig.
+                _weg(e["lokaal"])
+                del _kopieen[p]
+                e = {"fout": None}
             except OSError as fout:
                 e["fout"] = _netwerkfout(fout)
                 fouten.append((p, e["fout"]))
@@ -353,6 +363,34 @@ def spoel(pad=None):
         _bewaar_index()
         if fouten:
             raise Fout(502, fouten[0][1])
+
+
+def _weg(pad):
+    try:
+        os.unlink(pad)
+    except OSError:
+        pass
+
+
+def ruim_kopieen_op(ouder_dan=0):
+    """Kopieën zonder wachtende wijzigingen verwijderen (ouder_dan: seconden sinds laatste gebruik)."""
+    with _schrijfslot:
+        _laad_index()
+        nu = time.time()
+        for p, e in list(_kopieen.items()):
+            if not e.get("vuil") and nu - e.get("gebruikt", 0) >= ouder_dan:
+                _weg(e["lokaal"])
+                del _kopieen[p]
+        if ouder_dan == 0:
+            # Ook wat een vorige keer achterbleef (geen wijzigingen meer): weg.
+            bewaren = {e["lokaal"] for e in _kopieen.values()} | {_index_pad()}
+            try:
+                for naam in os.listdir(WERKKOPIE):
+                    q = os.path.join(WERKKOPIE, naam)
+                    if q not in bewaren:
+                        _weg(q)
+            except OSError:
+                pass
 
 
 def _aangekomen(lokaal_, pad, voor, na):
@@ -420,7 +458,12 @@ def _ruim_op(maximaal=500 * 1024 * 1024):
                 del _kopieen[p]
 
 
-atexit.register(lambda: _spoel_stil(None))
+def _bij_afsluiten():
+    _spoel_stil(None)
+    ruim_kopieen_op(0)
+
+
+atexit.register(_bij_afsluiten)
 
 
 def controleer(pad):

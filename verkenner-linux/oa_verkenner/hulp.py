@@ -42,7 +42,7 @@ def main():
     bestanden.bij_opslaan = lambda p, fout: schrijf({"opgeslagen": p, "fout": fout})
     werkers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="oa-hulp")
     # Werkkopieën die bij een vorige keer niet op de netwerkschijf kwamen: nu opnieuw proberen.
-    werkers.submit(bestanden._spoel_stil, None)
+    werkers.submit(lambda: (bestanden._spoel_stil(None), bestanden.ruim_kopieen_op(0)))
 
     def vraag(b):
         status, lichaam = brug.antwoord(str(b.get("methode", "GET")), str(b.get("pad", "/")), b.get("lichaam"))
@@ -66,6 +66,7 @@ def main():
         bestanden.spoel()  # Nemo sluit: wat nog in een werkkopie staat terugzetten
     except bestanden.Fout:
         pass
+    bestanden.ruim_kopieen_op(0)  # en kopieën zonder wachtende wijzigingen weg
     return 0
 
 
