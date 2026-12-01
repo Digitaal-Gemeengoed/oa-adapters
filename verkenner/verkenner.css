@@ -37,3 +37,5 @@ body { font-family: system-ui, sans-serif; font-size: 15px; color: #1b1b1b; back
 .vk-opslagfout p { margin: 0; line-height: 1.4; }
 .vk-opslagfout button { justify-self: start; font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid #a4262c; border-radius: 4px; background: #fff; cursor: pointer; }
 .vk-batch .vk-vinkje { display: flex; flex-direction: row; gap: 6px; align-items: baseline; font-weight: normal; }
+#selectie button:not(:disabled) { cursor: pointer; }
+#selectie button:disabled { cursor: not-allowed; }

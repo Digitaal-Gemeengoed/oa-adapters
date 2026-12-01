@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.30.1 — 2026-12-01
+
+- Verkenner: een handje boven de knoppen in de lijst; oa-paneel 0.24.5.
+
 ## 0.30.0 — 2026-12-01
 
 - **Verkenner 0.6.0: mappen als map, dossier of zaak.** Een map selecteren (of geen selectie) toont de map zelf bovenaan, dan de bestanden erin. De identificatie van een geregistreerde map staat in `.oa-map` in de map (werkt ook op SMB en WebDAV). Nemo toont embleem en kolommen ook bij mappen, en de balk zegt *deze map is een dossier in het platform*.
