@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.29.0 — 2026-12-01
+
+- **Verkenner 0.5.0: vernietigde stukken.** Een kopie van een stuk dat in het platform is vernietigd of overgebracht, krijgt het embleem *vernietigd* en de status *vernietigd* of *overgebracht* in de kolom. In het paneel: *Deze kopie verwijderen…* (de brug: `DELETE /bestand/<id>`). De assistent verwijdert nooit uit zichzelf.
+- Verkenner: getest op SMB-shares via gvfs (`smb://`): werkkopie, afdruk, eigenschappen en verwijderen werken; een geweigerde schrijfactie (geen schrijfrechten) heeft nu een eigen melding.
+- oa-contract 0.16.1, oa-kern 0.16.2, oa-paneel 0.24.3. Ontwerp: `oa-uitrol/docs/ontwerp/vernietigen.md`.
+
 ## 0.28.1 — 2026-12-01
 
 - **Verkenner 0.4.1: werkkopieën blijven niet staan.** Een werkkopie is een kopie van een document (mogelijk met persoonsgegevens). Na terugzetten op de netwerkschijf wordt ze verwijderd (echt, niet naar de prullenbak); een kopie om alleen te lezen tien minuten na het laatste gebruik; en bij het starten en afsluiten alle kopieën zonder wachtende wijzigingen. Eerder bleven ze als leescache staan tot de map groter werd dan 500 MB.

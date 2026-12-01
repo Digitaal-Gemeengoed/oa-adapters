@@ -129,6 +129,7 @@ function bestand(id = gekozen): BestandInfo {
 function standTekst(b: BestandInfo): string {
   const k = b.kenmerken;
   if (b.opslaan?.fout) return "niet opgeslagen op de schijf";
+  if (b.kenmerken.vernietigd) return `${b.kenmerken.vernietigd} in het platform: deze kopie hoort er niet meer`;
   if (!k.identificatie) return "nog niet in het platform";
   return [k.objecttype, k.versie ? `versie ${k.versie}` : "", k.status, k.vergrendeld ? "vergrendeld" : "", k.persoonlijk ? "persoonlijk" : ""].filter(Boolean).join(" · ");
 }

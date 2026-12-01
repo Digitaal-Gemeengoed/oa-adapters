@@ -150,6 +150,14 @@ class Brug:
             actie = delen[2] if len(delen) > 2 else ""
             if actie == "" and methode == "GET":
                 return self.beschrijving(delen[1], p)
+            if actie == "" and methode == "DELETE":
+                # Het stuk is in het platform vernietigd of overgebracht: deze kopie echt weg.
+                b.verwijder(p)
+                with self._slot:
+                    self._bestanden.pop(delen[1], None)
+                    self._volgorde = [k for k in self._volgorde if k != delen[1]]
+                self._gewijzigd(p)
+                return {}
             if actie == "inhoud" and methode == "GET":
                 return {"html": b.inhoud_html(p)}
             if actie == "data" and methode == "GET":

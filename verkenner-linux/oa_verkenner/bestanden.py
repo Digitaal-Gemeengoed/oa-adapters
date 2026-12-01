@@ -423,7 +423,12 @@ def opslaan_stand(pad):
 
 
 def _netwerkfout(fout):
-    if fout.errno in (errno.EOPNOTSUPP, errno.ENOTSUP, errno.EIO, errno.EPERM, errno.EACCES, errno.EREMOTEIO):
+    if fout.errno in (errno.EPERM, errno.EACCES, errno.EROFS):
+        # SMB/CIFS en NFS zeggen het eerlijk: geen schrijfrechten (WebDAV via gvfs niet, zie hieronder).
+        return ("De netwerkschijf weigerde het bestand op te slaan: je mag hier niet schrijven (%s). De wijzigingen staan nog in de "
+                "werkkopie op deze computer; de assistent probeert het opnieuw bij de volgende wijziging. Vraag zo nodig de beheerder "
+                "van de schijf om schrijfrechten.") % (fout.strerror or fout)
+    if fout.errno in (errno.EOPNOTSUPP, errno.ENOTSUP, errno.EIO, errno.EREMOTEIO):
         return ("De netwerkschijf weigerde het bestand op te slaan (%s). De wijzigingen staan nog in de werkkopie op deze computer; "
                 "de assistent probeert het opnieuw bij de volgende wijziging. Bij de documentendienst staat de reden in het logboek van de dienst.") % (fout.strerror or fout)
     if fout.errno == errno.ENOSPC:
@@ -843,6 +848,25 @@ def zet_afdruk(pad, afdruk):
     raise Fout(409, "Dit bestandssysteem bewaart geen kenmerken bij het bestand; de assistent kan dit bestand na vastleggen niet herkennen.")
 
 
+def verwijder(pad):
+    """Het bestand verwijderen, echt (niet naar de prullenbak), met wat de assistent erover bewaarde."""
+    if not os.access(os.path.dirname(os.path.abspath(pad)), os.W_OK):
+        raise Fout(403, "Je mag dit bestand niet verwijderen: %s" % os.path.basename(pad))
+    with _schrijfslot:
+        e = _kopieen.pop(pad, None)
+        t = _timers.pop(pad, None)
+        if t:
+            t.cancel()
+        if e:
+            _weg(e["lokaal"])
+            _bewaar_index()
+        _conflicten.pop(pad, None)
+        os.unlink(pad)
+    c = _cache_lees()
+    if c.pop(os.path.abspath(pad), None) is not None:
+        _cache_schrijf(c)
+
+
 def kan_afdruk(pad):
     """Kan de afdruk hier bewaard worden (in het bestand of als attribuut)?"""
     if kantoor(pad) or soort(pad) == "pdf":
@@ -859,7 +883,7 @@ def kan_afdruk(pad):
 # ---------------------------------------------------------------------------
 
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner", "kenmerken.json")
-VELDEN = ("identificatie", "objecttype", "versie", "status", "classificatie", "bewarenTot", "vergrendeld", "geanonimiseerd", "persoonlijk", "bijgewerkt")
+VELDEN = ("identificatie", "objecttype", "versie", "status", "classificatie", "bewarenTot", "vergrendeld", "geanonimiseerd", "persoonlijk", "vernietigd", "bijgewerkt")
 
 
 def _cache_lees():

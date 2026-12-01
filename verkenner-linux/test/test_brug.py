@@ -101,6 +101,16 @@ class BrugTest(unittest.TestCase):
         self.assertEqual(s, 200)
         self.assertEqual(popen.call_args[0][0], ["nemo", p])
 
+    def test_kopie_verwijderen(self):
+        p = os.path.join(self.map, "b.txt")
+        self.brug.zet_selectie([p, os.path.join(self.map, "notitie.txt")])
+        k = self.status()["bestanden"][0]["id"]
+        s, _ = self.brug.antwoord("DELETE", "/bestand/%s" % k, None)
+        self.assertEqual(s, 200)
+        self.assertFalse(os.path.exists(p), "echt weg, niet in een prullenbak")
+        self.assertEqual([x["naam"] for x in self.status()["bestanden"]], ["notitie.txt"])
+        self.assertEqual(self.wijzigingen, [p])
+
     def test_verdwenen_bestand(self):
         p = os.path.join(self.map, "b.txt")
         self.brug.zet_selectie([p])

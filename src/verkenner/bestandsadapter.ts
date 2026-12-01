@@ -50,6 +50,8 @@ export interface Kenmerken {
   vergrendeld?: boolean;
   geanonimiseerd?: boolean;
   persoonlijk?: boolean;
+  /** In het platform vernietigd of overgebracht: deze kopie hoort er niet meer. */
+  vernietigd?: "vernietigd" | "overgebracht";
   bijgewerkt?: string;
 }
 
@@ -188,6 +190,14 @@ export class BestandAdapter implements Adapter {
     await this.brug.vraag("POST", `${this.pad}/tonen`);
   }
 
+  /** Het stuk is vernietigd of overgebracht: dit bestand echt verwijderen (niet naar de prullenbak). */
+  async verwijderKopie(): Promise<void> {
+    await this.brug.vraag("DELETE", this.pad);
+    this.gewijzigd();
+    // De selectie opnieuw lezen: dit bestand is er niet meer.
+    globalThis.dispatchEvent?.(new CustomEvent("oa-verkenner-selectie", { detail: {} }));
+  }
+
   /** Het bestand openen in het programma dat erbij hoort (de editor). */
   async openen(): Promise<void> {
     await this.brug.vraag("POST", `${this.pad}/openen`);
@@ -213,6 +223,7 @@ export function kenmerkenVan(o: Informatieobject, nu = new Date()): Kenmerken {
     vergrendeld: !!o.vergrendeld,
     geanonimiseerd: laatste?.soort === "anonimisering",
     persoonlijk: o.aard === "persoonlijk",
+    ...(o.vernietigd ? { vernietigd: o.vernietigd.soort === "overbrenging" ? ("overgebracht" as const) : ("vernietigd" as const) } : {}),
     bijgewerkt: nu.toISOString(),
   };
 }

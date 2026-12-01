@@ -39,7 +39,7 @@ from oa_verkenner import bestanden as b  # noqa: E402
 from oa_verkenner import instellingen  # noqa: E402
 
 PROGRAMMA = os.environ.get("OA_VERKENNER_PROGRAMMA") or ("@BIN@/oa-verkenner" if not "@BIN@".startswith("@") else os.path.join(os.path.expanduser("~"), ".local", "bin", "oa-verkenner"))
-EMBLEEM = {"platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk"}
+EMBLEEM = {"platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk", "vernietigd": "emblem-oa-vernietigd"}
 
 
 def _pad(bestand):
@@ -176,13 +176,17 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
                 k = b.lees_kenmerken(pad, met_afdruk=not afstand)
             except Exception:  # noqa: BLE001 — een kapot bestand mag Nemo niet hinderen
                 k = {}
-        if k.get("identificatie"):
+        if k.get("vernietigd"):
+            # In het platform vernietigd of overgebracht: deze kopie hoort er niet meer.
+            bestand.add_emblem(EMBLEEM["vernietigd"])
+        elif k.get("identificatie"):
             bestand.add_emblem(EMBLEEM["platform"])
             for soort in ("vergrendeld", "geanonimiseerd", "persoonlijk"):
                 if k.get(soort):
                     bestand.add_emblem(EMBLEEM[soort])
         bestand.add_string_attribute("oa_objecttype", k.get("objecttype") or "")
-        bestand.add_string_attribute("oa_status", k.get("status") or ("in het platform" if k.get("identificatie") else ""))
+        status = k.get("vernietigd") or k.get("status") or ("in het platform" if k.get("identificatie") else "")
+        bestand.add_string_attribute("oa_status", status)
         bestand.add_string_attribute("oa_classificatie", k.get("classificatie") or "")
         bestand.add_string_attribute("oa_bewaren", _datum(k.get("bewarenTot")))
         return Nemo.OperationResult.COMPLETE
