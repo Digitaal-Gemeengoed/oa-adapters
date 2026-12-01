@@ -27,6 +27,7 @@ export default defineConfig({
         collabora: pagina("collabora/index.html"),
         libreoffice: pagina("libreoffice/index.html"),
         verkenner: pagina("verkenner/index.html"),
+        verkennerKoppel: pagina("verkenner/koppel.html"),
         collaboraProef: pagina("collabora-proef/index.html"),
         collaboraExtensie: pagina("collabora-extensie/index.html"),
       },

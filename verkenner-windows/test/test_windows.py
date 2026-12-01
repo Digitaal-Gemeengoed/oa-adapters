@@ -187,3 +187,28 @@ class Stromen(unittest.TestCase):
                 self.assertTrue(b._xattr_zet(p, "user.oa.afdruk", None), "weghalen wat er niet is, is goed")
         finally:
             shutil.rmtree(m)
+
+
+class Placeholders(unittest.TestCase):
+    """Bestanden op aanvraag (Nextcloud-client, OneDrive): de lijst opent ze niet."""
+
+    def test_herkennen_en_niet_lezen_in_een_lijst(self):
+        from oa_verkenner import brug as brug_
+        m = tempfile.mkdtemp()
+        try:
+            for n in ("a.docx", "b.docx"):
+                open(os.path.join(m, n), "wb").close()
+            attrs = {os.path.join(m, "a.docx"): 0x00400000 | 0x20, os.path.join(m, "b.docx"): 0x20}
+            nep = types.SimpleNamespace(kernel32=types.SimpleNamespace(GetFileAttributesW=lambda p: attrs.get(getattr(p, "value", p), 0xFFFFFFFF)))
+            with mock.patch("ctypes.windll", nep, create=True), mock.patch.object(b, "WINDOWS", True):
+                self.assertTrue(b.niet_lokaal(os.path.join(m, "a.docx")))
+                self.assertFalse(b.niet_lokaal(os.path.join(m, "b.docx")))
+                br = brug_.Brug()
+                br.zet_selectie([os.path.join(m, "a.docx"), os.path.join(m, "b.docx")])
+                self.assertFalse(br._met_afdruk(os.path.join(m, "a.docx")), "in een lijst niet ophalen")
+                self.assertTrue(br._met_afdruk(os.path.join(m, "b.docx")))
+                br.zet_selectie([os.path.join(m, "a.docx")])
+                self.assertTrue(br._met_afdruk(os.path.join(m, "a.docx")), "alleen gekozen: wel")
+            self.assertFalse(b.niet_lokaal(os.path.join(m, "a.docx")), "buiten Windows nooit")
+        finally:
+            shutil.rmtree(m)

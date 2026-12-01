@@ -130,7 +130,10 @@ class Brug:
         }
 
     def _met_afdruk(self, p):
-        """Lokaal altijd; op een netwerkschijf alleen bij een kleine selectie (elk bestand gaat over het netwerk)."""
+        """Lokaal altijd; op een netwerkschijf alleen bij een kleine selectie (elk bestand gaat over het netwerk).
+        Een placeholder (Nextcloud-client, OneDrive) alleen als het het enige gekozen bestand is: openen haalt het op."""
+        if b.niet_lokaal(p):
+            return len(self._volgorde) == 1
         return not b.op_afstand(p) or len(self._volgorde) <= 25
 
     # -- vragen van het paneel ------------------------------------------------

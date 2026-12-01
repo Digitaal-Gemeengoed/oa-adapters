@@ -1,0 +1,22 @@
+{
+  "name": "oa-nextcloud-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "De Office Assistent in Nextcloud (Bestanden): de bundel js/ wordt meegeleverd, zoals bij Nextcloud-apps gebruikelijk.",
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json && vite build"
+  },
+  "license": "EUPL-1.2",
+  "devDependencies": {
+    "@nextcloud/auth": "^2.6.0",
+    "@nextcloud/event-bus": "^3.3.3",
+    "@nextcloud/files": "^4.1.1",
+    "@nextcloud/initial-state": "^3.0.0",
+    "@nextcloud/l10n": "^3.4.1",
+    "@nextcloud/router": "^3.2.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0"
+  }
+}

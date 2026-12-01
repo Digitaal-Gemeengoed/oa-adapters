@@ -1,5 +1,25 @@
 # Wijzigingen
 
+## 0.35.0 — 2026-12-01
+
+- **Nextcloud-app Office Assistent 0.1.0 (`nextcloud-app/`, Nextcloud 33 en nieuwer).**
+  - Een tabblad *Assistent* in de zijbalk van Bestanden: de pagina `/verkenner` in een iframe, met Overzicht, Objecten, Metadateren en Classificeren.
+  - Een menu *Office Assistent* (Assistent openen, Metadateren, Classificeren; ook voor meer bestanden).
+  - Tekentjes achter de naam, zoals in Nemo, plus *in het platform*.
+  - Het menu in de desktop- en mobiele clients (Client Integration API).
+  - De afdruk staat in de metadata van het bestand (`oa-afdruk`, `oa-kenmerken`) en bij kantoorbestanden ook in het bestand: één versie per vastlegging.
+  - Een map, dossier of zaak krijgt de afdruk in de metadata en `.oa-map`.
+  - De bundels in `nextcloud-app/officeassistent/js/` worden meegeleverd; `scripts/maak-nextcloud.mjs` pakt de app in als `dist/web/nextcloud/officeassistent-basis.zip`.
+  - Ontwerp: `oa-uitrol/docs/ontwerp/samenwerken.md`.
+- **De bestandslaag op bytes (`src/samenwerk/`)**, overgezet uit `bestanden.py`, voor Nextcloud en straks SharePoint:
+  - tekst als html (pdf met pdf.js, pas geladen als er een pdf is);
+  - eigenschappen en de afdruk in OOXML en ODF;
+  - een werkkopie die alle wijzigingen van één handeling in één keer terugschrijft.
+
+  Kruislings getoetst met de Python-kant en LibreOffice. Nieuwe afhankelijkheid: `pdfjs-dist`; voor de toetsen `@xmldom/xmldom`.
+- **De verkennerpagina in een iframe** (`#brug=bericht&ouder=…`): berichten alleen met het venster erboven. Inloggen gaat via een eigen venster als het cookie niet meekomt (`verkenner/koppel.html`; een sessiesleutel als `Authorization`). De werkomgeving heet *Nextcloud*.
+- **Verkenner 0.8.2:** op Windows leest de verkenner een placeholder van de Nextcloud-client of OneDrive (bestanden op aanvraag) niet voor een lijst of map, alleen als het het enige gekozen bestand is.
+
 ## 0.34.0 — 2026-12-01
 
 - **Verkenner: de lijst met gekozen bestanden en mappen staat in een eigen module, Objecten**, in plaats van boven het paneel. Bovenaan blijft een smalle kop: het gekozen stuk, in welke map het staat (of bij de map: hoeveel erin zit), *Toon in de verkenner* en *Openen*. In Objecten staan de lijst en *Naar het platform (n)*; het getal op de knop is het aantal dat nog niet in het platform staat. Een stuk kiezen in de lijst opent het Overzicht ervan. Bij één bestand is er geen Objecten. Bij een nieuwe selectie blijft de module open die open was. Geldt voor Nemo en het venster naast de Windows Verkenner (dezelfde pagina; niets opnieuw installeren).

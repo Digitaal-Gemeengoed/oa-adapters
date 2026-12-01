@@ -1,0 +1,432 @@
+/**
+ * De Office Assistent in Bestanden van Nextcloud (33 en nieuwer).
+ *
+ * - Een tabblad *Office Assistent* in de zijbalk: de pagina van de assistent
+ *   (dezelfde als in de verkenner, met Overzicht, Objecten, Metadateren en
+ *   Classificeren) in een iframe op het adres van de assistent.
+ * - Een menu-item *Office Assistent* met Assistent openen, Metadateren en
+ *   Classificeren, ook voor meer bestanden tegelijk.
+ * - Tekentjes in de lijst, zoals in Nemo (vertrouwelijk, legal hold …).
+ *
+ * De iframe vraagt de bestanden aan deze pagina (postMessage; zie
+ * oa-adapters/src/samenwerk/bericht.ts). Deze pagina doet alleen WebDAV:
+ * lezen, schrijven (één versie), metadata (nc:metadata-oa-afdruk en
+ * nc:metadata-oa-kenmerken), verwijderen, en de medewerker naar het bestand
+ * brengen. Alleen berichten uit de eigen iframe en van het adres van de
+ * assistent tellen.
+ */
+import { getCurrentUser, getRequestToken } from "@nextcloud/auth";
+import { emit } from "@nextcloud/event-bus";
+import { FileType, getSidebar, registerFileAction, registerSidebarTab, type INode } from "@nextcloud/files";
+import { loadState } from "@nextcloud/initial-state";
+import { generateOcsUrl } from "@nextcloud/router";
+import { TEKENS, tekensVan } from "./tekens";
+
+const APP = "officeassistent";
+const TAB = "officeassistent";
+const basis = loadState<string>(APP, "basis", "");
+const herkomst = basis ? new URL(basis).origin : "";
+
+const ICOON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 3 6v6c0 5 3.8 9.7 9 10 5.2-.3 9-5 9-10V6l-9-4zm-1 14.5-3.5-3.5 1.4-1.4 2.1 2.1 4.6-4.6 1.4 1.4-6 6z"/></svg>';
+
+// De eigenschappen nc:metadata-oa-… registreert init.ts, vóór Bestanden de lijst ophaalt.
+
+// ---------------------------------------------------------------------------
+// WebDAV
+// ---------------------------------------------------------------------------
+
+interface Item {
+  id: string;
+  naam: string;
+  map: string;
+  isMap: boolean;
+  grootte: number;
+  gewijzigd: number;
+  schrijfbaar: boolean;
+  metadata: { afdruk?: string | null; kenmerken?: string | null };
+}
+
+type Bekend = Item & { bron: string; etag?: string };
+
+const DAV = "DAV:";
+const OC = "http://owncloud.org/ns";
+const NC = "http://nextcloud.org/ns";
+const bekend = new Map<string, Bekend>();
+/** De nodes van de Bestanden-app (om de lijst bij te werken na een wijziging). */
+const nodes = new Map<string, INode>();
+
+function koppen(extra: Record<string, string> = {}): Record<string, string> {
+  return { requesttoken: getRequestToken() ?? "", "X-Requested-With": "XMLHttpRequest", ...extra };
+}
+
+function davWortel(): string {
+  return `${location.origin}${(window as unknown as { OC?: { webroot?: string } }).OC?.webroot ?? ""}/remote.php/dav/files/${encodeURIComponent(getCurrentUser()?.uid ?? "")}`;
+}
+
+const PROPS = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="${OC}" xmlns:nc="${NC}"><d:prop>
+<d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><oc:fileid/><oc:permissions/><oc:size/>
+<nc:metadata-oa-afdruk/><nc:metadata-oa-kenmerken/>
+</d:prop></d:propfind>`;
+
+async function propfind(bron: string, diepte: 0 | 1): Promise<Bekend[]> {
+  const r = await fetch(bron, { method: "PROPFIND", headers: koppen({ Depth: String(diepte), "Content-Type": "application/xml" }), body: PROPS });
+  if (!r.ok) throw fout(r.status, "De map of het bestand kon niet worden gelezen");
+  const d = new DOMParser().parseFromString(await r.text(), "application/xml");
+  const wortel = davWortel();
+  const uit: Bekend[] = [];
+  for (const resp of Array.from(d.getElementsByTagNameNS(DAV, "response"))) {
+    const href = resp.getElementsByTagNameNS(DAV, "href")[0]?.textContent ?? "";
+    const prop = (ns: string, n: string) => {
+      for (const ps of Array.from(resp.getElementsByTagNameNS(DAV, "propstat"))) {
+        if (!/ 200 /.test(ps.getElementsByTagNameNS(DAV, "status")[0]?.textContent ?? "")) continue;
+        const el = ps.getElementsByTagNameNS(ns, n)[0];
+        if (el) return el;
+      }
+      return null;
+    };
+    const absoluut = new URL(href, location.origin).href;
+    const pad = decodeURIComponent(new URL(absoluut).pathname.slice(new URL(wortel).pathname.length)).replace(/\/$/, "") || "/";
+    const isMap = !!prop(DAV, "resourcetype")?.getElementsByTagNameNS(DAV, "collection").length;
+    const rechten = prop(OC, "permissions")?.textContent ?? "";
+    const naam = pad === "/" ? "Alle bestanden" : pad.split("/").pop()!;
+    const i: Bekend = {
+      id: prop(OC, "fileid")?.textContent ?? absoluut,
+      naam,
+      map: pad.split("/").slice(0, -1).join("/") || "/",
+      isMap,
+      grootte: Number(prop(OC, "size")?.textContent ?? prop(DAV, "getcontentlength")?.textContent ?? 0),
+      gewijzigd: Math.floor(Date.parse(prop(DAV, "getlastmodified")?.textContent ?? "") / 1000) || 0,
+      // Een bestand: W (wijzigen). Een map: metadata wijzigen mag wie de map mag hernoemen (N) of erin mag maken (C).
+      schrijfbaar: isMap ? /[NC]/.test(rechten) : rechten.includes("W"),
+      metadata: { afdruk: prop(NC, "metadata-oa-afdruk")?.textContent || null, kenmerken: prop(NC, "metadata-oa-kenmerken")?.textContent || null },
+      bron: absoluut,
+      etag: prop(DAV, "getetag")?.textContent ?? undefined,
+    };
+    bekend.set(i.id, i);
+    uit.push(i);
+  }
+  return uit;
+}
+
+class Fout extends Error {
+  constructor(
+    readonly status: number,
+    melding: string,
+  ) {
+    super(melding);
+  }
+}
+
+function fout(status: number, wat: string): Fout {
+  if (status === 403) return new Fout(403, `${wat}: je hebt er geen rechten voor.`);
+  if (status === 404) return new Fout(404, `${wat}: het bestaat niet meer.`);
+  if (status === 412) return new Fout(409, "Het bestand is intussen gewijzigd, door iemand anders of in een editor. Kies het opnieuw; de assistent leest dan de nieuwe versie.");
+  if (status === 423) return new Fout(423, "Het bestand is vergrendeld (open in een editor of door iemand anders).");
+  if (status === 507) return new Fout(507, "Er is geen ruimte meer in je Nextcloud.");
+  return new Fout(status || 500, `${wat} (Nextcloud gaf fout ${status}).`);
+}
+
+function item(id: string): Bekend {
+  const i = bekend.get(id);
+  if (!i) throw new Fout(404, "Dit bestand hoort niet (meer) bij de selectie.");
+  return i;
+}
+
+const LEESBAAR = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i;
+const SLEUTEL = { afdruk: "oa-afdruk", kenmerken: "oa-kenmerken" } as const;
+
+/** Wat de iframe vraagt (zie Bron in oa-adapters/src/samenwerk/brug.ts). */
+const bron = {
+  async selectie() {
+    const s = huidig;
+    if (!s) return { programma: programma(), os: navigator.platform, module: modulekeuze, items: [] };
+    let items: Bekend[];
+    if (s.node.type === FileType.Folder) {
+      // Een map: de map zelf, dan de documenten erin en de submappen die in het platform staan (zoals in Nemo).
+      const [map, ...inhoud] = await propfind(s.node.source, 1);
+      items = [map!, ...inhoud.filter((x) => !x.naam.startsWith(".") && (x.isMap ? !!x.metadata.afdruk : LEESBAAR.test(x.naam)))];
+    } else if (s.meer.length > 1) {
+      // Meer bestanden gekozen (menu bij een selectie): die, in de volgorde van de lijst.
+      const map = await propfind(s.meer[0]!.source.replace(/\/[^/]+$/, ""), 1);
+      const ids = new Set(s.meer.map((n) => String(n.fileid)));
+      items = map.slice(1).filter((x) => ids.has(x.id));
+    } else items = await propfind(s.node.source, 0);
+    for (const n of [s.node, ...s.meer]) if (n.fileid) nodes.set(String(n.fileid), n);
+    const module = modulekeuze;
+    modulekeuze = null;
+    return { programma: programma(), os: navigator.platform, module, items: items.map(zonderBron) };
+  },
+  async lees(id: string) {
+    const i = item(id);
+    const r = await fetch(i.bron, { headers: koppen() });
+    if (!r.ok) throw fout(r.status, "Het bestand kon niet worden gelezen");
+    i.etag = r.headers.get("etag") ?? i.etag;
+    return await r.arrayBuffer();
+  },
+  async schrijf(id: string, data: Uint8Array) {
+    const i = item(id);
+    const r = await fetch(i.bron, { method: "PUT", headers: koppen(i.etag ? { "If-Match": i.etag } : {}), body: data as Uint8Array<ArrayBuffer> });
+    if (!r.ok) throw fout(r.status, "Het bestand kon niet worden opgeslagen");
+    i.etag = r.headers.get("etag") ?? r.headers.get("oc-etag") ?? undefined;
+    i.grootte = data.length;
+    vernieuw(id, { size: data.length, mtime: new Date() });
+  },
+  async zetMetadata(id: string, sleutel: "afdruk" | "kenmerken", waarde: string | null) {
+    const i = item(id);
+    const naam = SLEUTEL[sleutel];
+    // Via de app, niet via PROPPATCH (zie MetadataController.php).
+    const r = await fetch(generateOcsUrl("apps/officeassistent/api/v1/metadata/{id}", { id }), {
+      method: "PUT",
+      headers: koppen({ "OCS-APIRequest": "true", "Content-Type": "application/json", Accept: "application/json" }),
+      body: JSON.stringify({ sleutel: naam, waarde }),
+    });
+    if (!r.ok) throw fout(r.status, "De metadata kon niet worden opgeslagen");
+    i.metadata[sleutel] = waarde;
+    // Een map: ook .oa-map in de map, zoals de verkenner op de eigen computer (gaat mee met de desktopclient).
+    if (i.isMap && sleutel === "afdruk") await mapafdruk(i, waarde);
+    vernieuw(id, { [`metadata-${naam}`]: waarde ?? undefined });
+  },
+  async inhoud(id: string) {
+    return (await propfind(item(id).bron, 1)).slice(1).map(zonderBron);
+  },
+  async mapVan(id: string) {
+    // De dichtstbijzijnde map erboven met een afdruk, hoogstens zes niveaus.
+    let bron = item(id).bron.replace(/\/$/, "");
+    const wortel = davWortel();
+    for (let n = 0; n < 6; n++) {
+      bron = bron.replace(/\/[^/]+$/, "");
+      if (bron.length < wortel.length) break;
+      const [m] = await propfind(bron, 0).catch(() => [] as Bekend[]);
+      if (!m) break;
+      try {
+        const a = m.metadata.afdruk ? (JSON.parse(m.metadata.afdruk) as { identificatie?: string }) : null;
+        if (a?.identificatie) return { identificatie: a.identificatie, naam: m.naam };
+      } catch {
+        /* geen geldige afdruk */
+      }
+      if (bron === wortel) break;
+    }
+    return null;
+  },
+  async verwijder(id: string) {
+    const i = item(id);
+    const r = await fetch(i.bron, { method: "DELETE", headers: koppen() });
+    if (!r.ok && r.status !== 404) throw fout(r.status, "Het bestand kon niet worden verwijderd");
+    const n = nodes.get(id);
+    if (n) emit("files:node:deleted", n);
+  },
+  async tonen(id: string) {
+    naarBestand(item(id), false);
+  },
+  async openen(id: string) {
+    naarBestand(item(id), true);
+  },
+};
+
+function zonderBron({ bron: _b, etag: _e, ...i }: Bekend): Item {
+  return i;
+}
+
+async function mapafdruk(i: Bekend, waarde: string | null) {
+  const doel = `${i.bron.replace(/\/$/, "")}/.oa-map`;
+  if (waarde === null) {
+    await fetch(doel, { method: "DELETE", headers: koppen() }).catch(() => undefined);
+    return;
+  }
+  const a = JSON.parse(waarde) as Record<string, unknown>;
+  const kort = Object.fromEntries(["identificatie", "versie", "objecttype", "objecttypeVersie", "model"].filter((k) => a[k] != null && a[k] !== "").map((k) => [k, a[k]]));
+  await fetch(doel, { method: "PUT", headers: koppen({ "Content-Type": "application/json" }), body: `${JSON.stringify(kort, null, 1)}\n` }).catch(() => undefined);
+}
+
+/** De lijst van Bestanden bijwerken (tekentjes, grootte). */
+function vernieuw(id: string, attributen: Record<string, unknown>) {
+  const n = nodes.get(id);
+  if (!n) return;
+  try {
+    n.update(attributen as Parameters<INode["update"]>[0]);
+    emit("files:node:updated", n);
+  } catch {
+    /* de lijst komt bij de volgende keer openen goed */
+  }
+}
+
+function naarBestand(i: Bekend, openen: boolean) {
+  const router = (window as unknown as { OCP?: { Files?: { Router?: { goToRoute: (n: null, p: object, q: object) => void } } } }).OCP?.Files?.Router;
+  const q = { dir: i.isMap ? `${i.map}/${i.naam}`.replace(/^\/\//, "/") : i.map, ...(openen && !i.isMap ? { openfile: "true" } : {}) };
+  if (router) router.goToRoute(null, { view: "files", fileid: i.id }, q);
+  else location.href = `${(window as unknown as { OC?: { webroot?: string } }).OC?.webroot ?? ""}/index.php/f/${i.id}${openen ? "?openfile=true" : ""}`;
+}
+
+function programma(): string {
+  const v = (window as unknown as { OC?: { config?: { versionstring?: string; version?: string } } }).OC?.config;
+  return `Nextcloud ${v?.versionstring ?? v?.version ?? ""} (Bestanden)`.replace(/\s+/g, " ");
+}
+
+// ---------------------------------------------------------------------------
+// De iframe en wat de medewerker kiest
+// ---------------------------------------------------------------------------
+
+let huidig: { node: INode; meer: INode[] } | null = null;
+let modulekeuze: string | null = null;
+/** Meer bestanden via het menu: die horen bij elkaar tot de medewerker iets anders kiest. */
+let laatsteSelectie: INode[] = [];
+let frame: HTMLIFrameElement | null = null;
+
+window.addEventListener("message", async (e: MessageEvent) => {
+  if (!frame || e.source !== frame.contentWindow || e.origin !== herkomst) return;
+  const d = e.data as { oa?: string; id?: number; methode?: keyof typeof bron; args?: unknown[] };
+  if (d?.oa !== "bron" || typeof d.id !== "number" || !d.methode || !(d.methode in bron)) return;
+  const antwoord = (w: object, overdracht: Transferable[] = []) => frame?.contentWindow?.postMessage({ oa: "bron-antwoord", id: d.id, ...w }, herkomst, overdracht);
+  try {
+    const waarde = await (bron[d.methode] as (...a: unknown[]) => Promise<unknown>)(...(d.args ?? []));
+    antwoord({ ok: true, waarde }, waarde instanceof ArrayBuffer ? [waarde] : []);
+  } catch (x) {
+    antwoord({ ok: false, status: (x as Fout).status ?? 500, melding: (x as Error).message });
+  }
+});
+
+function kies(node: INode, meer: INode[] = []) {
+  const zelfde = huidig && huidig.node.source === node.source && huidig.meer.length === meer.length && huidig.meer.every((n, i) => n.source === meer[i]?.source);
+  huidig = { node, meer };
+  if (!zelfde || modulekeuze) frame?.contentWindow?.postMessage({ oa: "selectie", module: modulekeuze ?? undefined }, herkomst);
+}
+
+class Zijbalk extends HTMLElement {
+  private _node: INode | null = null;
+  active = false;
+
+  set node(n: INode) {
+    this._node = n;
+    // Het bestand in de zijbalk hoort bij de laatste selectie via het menu: dan die hele selectie.
+    const meer = laatsteSelectie.some((x) => x.source === n.source) ? laatsteSelectie : [];
+    if (!meer.length) laatsteSelectie = [];
+    kies(n, meer);
+  }
+  get node(): INode {
+    return this._node!;
+  }
+
+  connectedCallback() {
+    if (this.querySelector("iframe")) return;
+    this.style.cssText = "display:block;height:100%;min-height:calc(100vh - 220px)";
+    if (!basis) {
+      this.innerHTML = '<p style="padding:12px">Het adres van de Office Assistent is niet ingesteld. Vraag de beheerder: <code>occ config:app:set officeassistent basis --value=https://oa.…</code></p>';
+      return;
+    }
+    const f = document.createElement("iframe");
+    const hash = new URLSearchParams({ brug: "bericht", ouder: location.origin, ...(modulekeuze ? { module: modulekeuze } : {}) });
+    f.src = `${basis}/verkenner#${hash}`;
+    f.title = "Office Assistent";
+    f.allow = "clipboard-write";
+    f.style.cssText = "border:0;width:100%;height:100%;min-height:calc(100vh - 220px);display:block";
+    this.append(f);
+    frame = f;
+  }
+
+  disconnectedCallback() {
+    if (frame && this.contains(frame)) frame = null;
+  }
+}
+
+registerSidebarTab({
+  id: TAB,
+  // Kort: de tabbladen in de zijbalk zijn smal ("Office Assistent" wordt afgekapt).
+  displayName: "Assistent",
+  iconSvgInline: ICOON,
+  order: 5,
+  tagName: "officeassistent-zijbalk",
+  enabled: ({ node }) => node.type === FileType.Folder || LEESBAAR.test(node.basename),
+  async onInit() {
+    if (!customElements.get("officeassistent-zijbalk")) customElements.define("officeassistent-zijbalk", Zijbalk);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Het menu
+// ---------------------------------------------------------------------------
+
+function openZijbalk(nodes: INode[], module: string | null) {
+  modulekeuze = module;
+  laatsteSelectie = nodes.length > 1 ? nodes : [];
+  const zijbalk = getSidebar();
+  const eerste = nodes[0]!;
+  if (zijbalk.isOpen && zijbalk.node?.source === eerste.source) {
+    zijbalk.setActiveTab(TAB);
+    kies(eerste, laatsteSelectie);
+  } else zijbalk.open(eerste, TAB);
+}
+
+const geschikt = (nodes: INode[]) => nodes.length > 0 && nodes.every((n) => n.type === FileType.Folder || LEESBAAR.test(n.basename));
+
+registerFileAction({
+  id: "officeassistent",
+  displayName: () => "Office Assistent",
+  iconSvgInline: () => ICOON,
+  enabled: ({ nodes }) => !!basis && geschikt(nodes),
+  order: 25,
+  exec: async () => null,
+});
+
+for (const [id, naam, module] of [
+  ["officeassistent-openen", "Assistent openen", null],
+  ["officeassistent-meta", "Metadateren", "meta"],
+  ["officeassistent-clas", "Classificeren", "clas"],
+] as const) {
+  registerFileAction({
+    id,
+    parent: "officeassistent",
+    displayName: () => naam,
+    iconSvgInline: () => ICOON,
+    enabled: ({ nodes }) => !!basis && geschikt(nodes),
+    exec: async ({ nodes }) => {
+      openZijbalk(nodes, module);
+      return null;
+    },
+    execBatch: async ({ nodes }) => {
+      openZijbalk(nodes, module);
+      return nodes.map(() => null);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tekentjes in de lijst
+// ---------------------------------------------------------------------------
+
+registerFileAction({
+  id: "officeassistent-tekens",
+  displayName: () => "Office Assistent",
+  title: ({ nodes }) => tekensVan(nodes[0]!).map((t) => t.uitleg).join(" · "),
+  iconSvgInline: () => ICOON,
+  enabled: ({ nodes }) => nodes.length === 1 && tekensVan(nodes[0]!).length > 0,
+  // Alleen renderInline (geen inline): dan toont Bestanden de tekentjes zonder knop en zonder menu-item.
+  async renderInline({ nodes }) {
+    const t = tekensVan(nodes[0]);
+    if (!t.length) return null;
+    const span = document.createElement("span");
+    span.className = "officeassistent-tekens";
+    span.style.cssText = "display:inline-flex;gap:2px;align-items:center;margin-inline-end:6px";
+    span.title = t.map((x) => x.uitleg).join("\n");
+    span.style.cursor = "pointer";
+    span.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openZijbalk([nodes[0]], null);
+    });
+    for (const x of t) {
+      const i = document.createElement("span");
+      i.innerHTML = TEKENS[x.kenmerk]!;
+      i.style.cssText = "display:inline-flex;width:16px;height:16px";
+      i.setAttribute("aria-label", x.uitleg);
+      i.setAttribute("role", "img");
+      span.append(i);
+    }
+    return span;
+  },
+  exec: async ({ nodes }) => {
+    openZijbalk(nodes, null);
+    return null;
+  },
+  order: -50,
+});

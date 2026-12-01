@@ -3,7 +3,10 @@ import "@digitaalgemeengoed/oa-paneel/style.css";
 import { aggregatieVan, LEES, rollenVan, type Objecttype } from "@digitaalgemeengoed/oa-contract";
 import { registreer, Verbinding } from "@digitaalgemeengoed/oa-kern";
 import { statusbalk, toonProbleem, zorgVoorInlog } from "../src/host/statusbalk";
-import { BestandAdapter, Brug, kenmerkenVan, leesObject, wachtOpKanaal, type BestandInfo, type BrugStatus } from "../src/verkenner/bestandsadapter";
+import { BestandAdapter, Brug, kenmerkenVan, leesObject, wachtOpKanaal, zetLokaleBrug, type BestandInfo, type BrugStatus } from "../src/verkenner/bestandsadapter";
+import { BrugSamenwerk } from "../src/samenwerk/brug";
+import { BerichtBron, bewaardeSessie, gebruikSessie, inloggenInVenster, vergeetSessie } from "../src/samenwerk/bericht";
+import { pdfTekst } from "../src/samenwerk/pdf";
 import "./verkenner.css";
 
 /**
@@ -22,11 +25,16 @@ const MODULES: ModuleId[] = ["ovz", "meta", "clas", "help"];
 const MET_OBJECTEN: ModuleId[] = ["ovz", "obj", "meta", "clas", "help"];
 const meld = statusbalk(document.getElementById("status")!, "");
 
-function leesSleutel(): { sleutel: string; module?: ModuleId } | null {
+type Sleutel = { sleutel: string; module?: ModuleId; ouder?: string };
+
+function leesSleutel(): Sleutel | null {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("brug") && h.get("sleutel")) {
+  // In een samenwerkomgeving (Nextcloud): #brug=bericht&ouder=<adres van de omgeving>.
+  const ouder = h.get("brug") === "bericht" && window.parent !== window ? h.get("ouder") : null;
+  if (ouder && !/^https?:\/\/[^/]+$/.test(ouder)) return null;
+  if (h.get("brug") && (h.get("sleutel") || ouder)) {
     const m = h.get("module");
-    const s = { sleutel: h.get("sleutel")!, module: isModule(m) ? m : undefined };
+    const s: Sleutel = { sleutel: h.get("sleutel") ?? "bericht", module: isModule(m) ? m : undefined, ...(ouder ? { ouder } : {}) };
     try {
       sessionStorage.setItem(OPSLAG, JSON.stringify(s));
     } catch {
@@ -57,7 +65,7 @@ let ververs: ReturnType<typeof setInterval> | undefined;
 
 async function start() {
   const s = leesSleutel();
-  if (!s || !(await wachtOpKanaal())) {
+  if (!s || (!s.ouder && !(await wachtOpKanaal()))) {
     document.querySelector("#paneel .oa-laden-vast")?.remove();
     document.getElementById("uitleg")!.hidden = false;
     return;
@@ -74,9 +82,70 @@ async function start() {
     if (brug) void laadVolgend(Boolean(nieuweModule));
   });
   module = s.module;
-  if (!(await zorgVoorInlog())) return;
+  if (s.ouder) {
+    // In een iframe van Nextcloud (of SharePoint): de bestanden via berichten aan de omgeving.
+    const sw = new BrugSamenwerk(
+      new BerichtBron(window.parent, s.ouder, (m) => window.dispatchEvent(new CustomEvent("oa-verkenner-selectie", { detail: { module: m } }))),
+      pdfTekst,
+    );
+    zetLokaleBrug((_sleutel, methode, pad, lichaam) => sw.vraag(methode, pad, lichaam) as Promise<{ status: number; lichaam: { melding?: string } }>);
+    window.addEventListener("pagehide", () => void sw.spoel());
+    ingebedInOmgeving = true;
+    if (!(await inloggenInIframe())) return;
+  } else if (!(await zorgVoorInlog())) return;
   brug = new Brug(s.sleutel);
   await laadVolgend(true);
+}
+
+let ingebedInOmgeving = false;
+
+/**
+ * In een iframe: met het cookie als dat kan (zelfde site), anders met een
+ * sessiesleutel uit een inlogvenster. Dat venster mag de browser alleen na een
+ * klik openen, dus eerst een knop.
+ */
+async function inloggenInIframe(): Promise<boolean> {
+  if (bewaardeSessie()) gebruikSessie(bewaardeSessie()!);
+  const plek = document.getElementById("paneel")!;
+  for (;;) {
+    let r: Response;
+    try {
+      r = await fetch("/api/lees/wie-ben-ik", { credentials: "same-origin" });
+    } catch {
+      document.querySelector("#paneel .oa-laden-vast")?.remove();
+      toonProbleem(plek, "De server van de assistent is nu niet bereikbaar. Probeer het over een minuut opnieuw.");
+      return false;
+    }
+    if (r.ok) return true;
+    if (r.status !== 401) {
+      document.querySelector("#paneel .oa-laden-vast")?.remove();
+      toonProbleem(plek, `De server van de assistent gaf een fout (${r.status}). Probeer het zo opnieuw.`);
+      return false;
+    }
+    vergeetSessie();
+    const sessie = await vraagInloggen(plek);
+    if (!sessie) continue;
+    gebruikSessie(sessie);
+  }
+}
+
+function vraagInloggen(plek: HTMLElement): Promise<string | null> {
+  document.querySelector("#paneel .oa-laden-vast")?.remove();
+  return new Promise((klaar) => {
+    const knop = el("button", { type: "button", className: "vol" }, "Inloggen");
+    const tekst = el("p", {}, "Log in bij de Office Assistent. Dat gaat in een eigen venster; daarna kom je hier terug.");
+    const vak = el("div", { className: "vk-inloggen" }, el("h1", {}, "Office Assistent"), tekst, knop);
+    plek.replaceChildren(vak);
+    knop.onclick = async () => {
+      knop.disabled = true;
+      const s = await inloggenInVenster();
+      knop.disabled = false;
+      if (s) {
+        vak.remove();
+        klaar(s);
+      } else tekst.textContent = "Het inloggen is niet afgemaakt, of de browser hield het venster tegen. Sta pop-upvensters toe voor deze site en probeer het opnieuw.";
+    };
+  });
 }
 
 /** Eén laadbeurt tegelijk; komt er intussen een nieuwe selectie, dan daarna nog één. */
@@ -281,6 +350,17 @@ function toonPaneel() {
   const adapter = adapterVoor(b);
   weg = plaatsPaneel(plek, adapter, {
     knoppen: "boven",
+    ...(ingebedInOmgeving
+      ? {
+          opnieuwInloggen: () =>
+            void inloggenInVenster().then((s) => {
+              if (s) {
+                gebruikSessie(s);
+                toonPaneel();
+              }
+            }),
+        }
+      : {}),
     module: module ?? laatst,
     modules: (metObjecten = meer()) ? MET_OBJECTEN : MODULES,
     bijModule: (m) => {

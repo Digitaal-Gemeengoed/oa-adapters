@@ -107,8 +107,18 @@ export function kanaal(): Kanaal | null {
  */
 type Pywebview = { api?: { vraag?: (sleutel: string, methode: string, pad: string, lichaam: unknown) => Promise<{ status: number; lichaam: { melding?: string } }> } };
 function pywebview(): Pywebview["api"] | null {
+  if (lokaleBrug) return lokaleBrug;
   const w = globalThis as unknown as { pywebview?: Pywebview };
   return w.pywebview?.api?.vraag ? w.pywebview.api : null;
+}
+
+/**
+ * Een brug in de pagina zelf (Nextcloud, SharePoint: src/samenwerk/brug.ts).
+ * Werkt zoals die van pywebview: een functie die {status, lichaam} teruggeeft.
+ */
+let lokaleBrug: Pywebview["api"] | null = null;
+export function zetLokaleBrug(vraag: NonNullable<NonNullable<Pywebview["api"]>["vraag"]>): void {
+  lokaleBrug = { vraag };
 }
 
 /** Wacht (kort) tot de brug van het venster er is: in WebView2 komt die pas na het laden (pywebviewready). */
@@ -198,7 +208,11 @@ export class BestandAdapter implements Adapter {
 
   /** Nemo (Linux) of de Windows Verkenner (het naastvenster): de brug zegt welk programma. */
   private naam(): { id: string; naam: string } {
-    return /windows/i.test(this.omgeving.programma) ? { id: "verkenner-windows", naam: "Windows Verkenner" } : { id: "verkenner-nemo", naam: "Nemo (verkenner)" };
+    const p = this.omgeving.programma;
+    if (/^nextcloud/i.test(p)) return { id: "nextcloud", naam: "Nextcloud" };
+    if (/^sharepoint/i.test(p)) return { id: "sharepoint", naam: "SharePoint" };
+    if (/^teams/i.test(p)) return { id: "teams", naam: "Microsoft Teams" };
+    return /windows/i.test(p) ? { id: "verkenner-windows", naam: "Windows Verkenner" } : { id: "verkenner-nemo", naam: "Nemo (verkenner)" };
   }
 
   async leverInhoud(): Promise<Inhoud> {

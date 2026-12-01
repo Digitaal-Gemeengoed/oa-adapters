@@ -179,6 +179,25 @@ def _windows_op_afstand(pad):
         return False
 
 
+# Windows: een bestand van een synchronisatieprogramma (Nextcloud-client, OneDrive) dat
+# alleen als placeholder op de schijf staat. Openen haalt het van de server; dat doen we
+# alleen als de medewerker het bestand zelf kiest, niet voor een lijst of een map.
+_NIET_LOKAAL = 0x00400000 | 0x00040000 | 0x00001000  # RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN, OFFLINE
+
+
+def niet_lokaal(pad):
+    """Staat alleen de placeholder op de schijf (Windows, bestanden op aanvraag)?"""
+    if not WINDOWS:
+        return False
+    try:
+        import ctypes
+
+        a = ctypes.windll.kernel32.GetFileAttributesW(ctypes.c_wchar_p(os.path.abspath(pad)))
+    except (AttributeError, OSError):
+        return False
+    return a != 0xFFFFFFFF and bool(a & _NIET_LOKAAL)
+
+
 def op_afstand(pad):
     """Staat dit bestand op een netwerkschijf (WebDAV via gvfs, SMB en dergelijke)?"""
     pad = os.path.abspath(pad)
@@ -1230,7 +1249,7 @@ def map_inhoud(map_, maximaal=300):
         if soort(p) == "overig":
             continue
         # Op een netwerkschijf: de afdruk lezen kost een bestand over het netwerk; na 50 alleen de cache.
-        if not afstand or gelezen < 50:
+        if (not afstand or gelezen < 50) and not niet_lokaal(p):
             a = lees_afdruk(p)
             gelezen += 1
             i = a.get("identificatie") if a else None

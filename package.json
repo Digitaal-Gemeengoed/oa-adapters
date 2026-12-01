@@ -1,22 +1,24 @@
 {
   "name": "@digitaalgemeengoed/oa-adapters",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "description": "Adapters per werkomgeving voor de Office Assistent: demo-tekstverwerker, Microsoft Word, Collabora Online en LibreOffice.",
   "license": "EUPL-1.2",
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
-    "build": "tsc --noEmit -p tsconfig.json && vite build && node scripts/maak-oxt.mjs && node scripts/maak-verkenner.mjs && node scripts/maak-verkenner-windows.mjs",
+    "build": "tsc --noEmit -p tsconfig.json && vite build && node scripts/maak-oxt.mjs && node scripts/maak-verkenner.mjs && node scripts/maak-verkenner-windows.mjs && node scripts/maak-nextcloud.mjs",
     "dev": "vite",
     "test": "tsc --noEmit -p tsconfig.json && node --import tsx --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@digitaalgemeengoed/oa-contract": "^0.16.3",
     "@digitaalgemeengoed/oa-kern": "^0.16.3",
-    "@digitaalgemeengoed/oa-paneel": "^0.25.0"
+    "@digitaalgemeengoed/oa-paneel": "^0.25.0",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "@types/office-js": "^1.0.616",
+    "@xmldom/xmldom": "^0.9.12",
     "fflate": "^0.8.3",
     "linkedom": "^0.18.15",
     "tsx": "^4.23.15",
