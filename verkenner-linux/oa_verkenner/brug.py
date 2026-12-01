@@ -34,6 +34,8 @@ def _os():
 
 def _verkenner():
     """Naam en versie van de verkenner (Archiefregeling 2026, art. 2.8: toepassingsprogrammatuur)."""
+    if b.WINDOWS:
+        return "Windows Verkenner %s" % platform.version()
     try:
         uit = subprocess.run(["nemo", "--version"], capture_output=True, text=True, timeout=5)
         return uit.stdout.strip() or "Nemo"
@@ -219,7 +221,7 @@ class Brug:
                 return {"kenmerken": b.lees_kenmerken(p)}
             if actie == "tonen" and methode == "POST":
                 # De map in de verkenner, met dit bestand geselecteerd.
-                _start(["nemo", p])
+                _start(["explorer", "/select," + p] if b.WINDOWS else ["nemo", p])
                 return {}
             if actie == "opslaan" and methode == "POST":
                 # Netwerkschijf: de werkkopie nu (opnieuw) terugzetten; een fout gaat naar het paneel.
@@ -227,7 +229,10 @@ class Brug:
                 self._gewijzigd(p)
                 return {"opslaan": b.opslaan_stand(p)}
             if actie == "openen" and methode == "POST":
-                _start(["xdg-open", p])
+                if b.WINDOWS:
+                    os.startfile(p)  # noqa: S606 — het programma dat Windows bij dit bestandstype kiest
+                else:
+                    _start(["xdg-open", p])
                 return {}
         raise b.Fout(404, "Onbekende vraag: %s %s" % (methode, u.path))
 

@@ -1,0 +1,28 @@
+Office Assistent naast de Windows Verkenner
+===========================================
+
+Installeren of bijwerken
+  Pak de zip uit en dubbelklik installeer.cmd. Er zijn geen beheerdersrechten
+  nodig. Een nieuwe versie installeer je op dezelfde manier: de oude wordt
+  overschreven; je inlog en instellingen blijven.
+
+  Windows kan bij een gedownload script vragen of je het wilt uitvoeren
+  (SmartScreen): kies Meer informatie, Toch uitvoeren. Of klik eerst met de
+  rechtermuisknop op de zip, Eigenschappen, Deblokkeren.
+
+Gebruiken
+  - Klik met de rechtermuisknop op een document of map: Office Assistent
+    (Windows 11: eerst Meer opties weergeven, of Shift+F10). Je kiest
+    Assistent openen, Metadateren of Classificeren.
+  - Of start Office Assistent uit het Startmenu. Het venster staat rechts op
+    het scherm en volgt wat je in de Verkenner selecteert.
+
+Wat er wordt geinstalleerd (alles in %LOCALAPPDATA%\OfficeAssistent)
+  python\   een eigen Python met pywebview (WebView2), pywin32 en pypdf
+  app\      het programma
+  data\     pictogrammen voor mappen die een dossier of zaak zijn
+  web\      je inlog (zoals in de browser)
+  Het rechtermuismenu staat alleen voor jou in het register (HKCU).
+
+Verwijderen
+  Dubbelklik verwijder.cmd.

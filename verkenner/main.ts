@@ -3,7 +3,7 @@ import "@digitaalgemeengoed/oa-paneel/style.css";
 import { aggregatieVan, LEES, rollenVan, type Objecttype } from "@digitaalgemeengoed/oa-contract";
 import { registreer, Verbinding } from "@digitaalgemeengoed/oa-kern";
 import { statusbalk, toonProbleem, zorgVoorInlog } from "../src/host/statusbalk";
-import { BestandAdapter, Brug, kanaal, kenmerkenVan, leesObject, type BestandInfo, type BrugStatus } from "../src/verkenner/bestandsadapter";
+import { BestandAdapter, Brug, kenmerkenVan, leesObject, wachtOpKanaal, type BestandInfo, type BrugStatus } from "../src/verkenner/bestandsadapter";
 import "./verkenner.css";
 
 /**
@@ -50,7 +50,7 @@ let ververs: ReturnType<typeof setInterval> | undefined;
 
 async function start() {
   const s = leesSleutel();
-  if (!s || !kanaal()) {
+  if (!s || !(await wachtOpKanaal())) {
     document.querySelector("#paneel .oa-laden-vast")?.remove();
     document.getElementById("uitleg")!.hidden = false;
     return;

@@ -98,13 +98,39 @@ let volgnummer = 0;
 
 export function kanaal(): Kanaal | null {
   const w = globalThis as unknown as { webkit?: { messageHandlers?: { oaBrug?: Kanaal } } };
-  return w.webkit?.messageHandlers?.oaBrug ?? null;
+  return w.webkit?.messageHandlers?.oaBrug ?? (pywebview() ? { postMessage: () => undefined } : null);
+}
+
+/**
+ * Windows: het naastvenster draait het paneel in WebView2 via pywebview; de
+ * brug is dan een functie (window.pywebview.api.vraag) die een belofte teruggeeft.
+ */
+type Pywebview = { api?: { vraag?: (sleutel: string, methode: string, pad: string, lichaam: unknown) => Promise<{ status: number; lichaam: { melding?: string } }> } };
+function pywebview(): Pywebview["api"] | null {
+  const w = globalThis as unknown as { pywebview?: Pywebview };
+  return w.pywebview?.api?.vraag ? w.pywebview.api : null;
+}
+
+/** Wacht (kort) tot de brug van het venster er is: in WebView2 komt die pas na het laden (pywebviewready). */
+export function wachtOpKanaal(ms = 4000): Promise<boolean> {
+  if (kanaal()) return Promise.resolve(true);
+  return new Promise((klaar) => {
+    const tijd = setTimeout(() => klaar(!!kanaal()), ms);
+    globalThis.addEventListener?.("pywebviewready", () => (clearTimeout(tijd), klaar(!!kanaal())), { once: true });
+  });
 }
 
 export class Brug {
   constructor(private readonly sleutel: string) {}
 
   vraag<T>(methode: string, pad: string, lichaam?: unknown): Promise<T> {
+    const api = pywebview();
+    if (api?.vraag) {
+      return api.vraag(this.sleutel, methode, pad, lichaam ?? null).then((a) => {
+        if (a && a.status >= 200 && a.status < 300) return a.lichaam as T;
+        throw new Error(a?.lichaam?.melding ?? `De verkenner gaf fout ${a?.status ?? "onbekend"}`);
+      });
+    }
     const k = kanaal();
     if (!k) return Promise.reject(new Error("Deze pagina werkt alleen in het assistentvenster van de verkenner (oa-verkenner)."));
     const g = globalThis as unknown as { __oaBrugAntwoord?: (id: number, a: { status: number; lichaam: { melding?: string } }) => void };
@@ -159,7 +185,7 @@ export class BestandAdapter implements Adapter {
       // Een map: geen inhoud om vast te leggen, wel een afdruk (.oa-map) en de namen erin (voor voorstellen).
       const v: Vermogen[] = ["inhoud-opleveren", "tonen"];
       if (this.bestand.kanAfdruk) v.push("afdruk-schrijven");
-      return { id: "verkenner-nemo", naam: "Nemo (verkenner)", vermogens: v, versie: this.omgeving.programma, platform: this.omgeving.os };
+      return { ...this.naam(), vermogens: v, versie: this.omgeving.programma, platform: this.omgeving.os };
     }
     const v: Vermogen[] = ["inhoud-opleveren", "tonen", "bestand-opleveren"];
     if (this.bestand.kanAfdruk) v.push("afdruk-schrijven");
@@ -167,7 +193,12 @@ export class BestandAdapter implements Adapter {
       v.push("eigenschappen-lezen");
       if (this.bestand.schrijfbaar) v.push("eigenschap-schrijven", "standaardeigenschap-schrijven");
     }
-    return { id: "verkenner-nemo", naam: "Nemo (verkenner)", vermogens: v, versie: this.omgeving.programma, platform: this.omgeving.os };
+    return { ...this.naam(), vermogens: v, versie: this.omgeving.programma, platform: this.omgeving.os };
+  }
+
+  /** Nemo (Linux) of de Windows Verkenner (het naastvenster): de brug zegt welk programma. */
+  private naam(): { id: string; naam: string } {
+    return /windows/i.test(this.omgeving.programma) ? { id: "verkenner-windows", naam: "Windows Verkenner" } : { id: "verkenner-nemo", naam: "Nemo (verkenner)" };
   }
 
   async leverInhoud(): Promise<Inhoud> {

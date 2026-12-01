@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.33.0 — 2026-12-01
+
+- **Verkenner voor Windows 0.1.0 (nieuw, nog niet op Windows getest): de assistent in een eigen venster naast de Windows Verkenner.** Het venster (pywebview met WebView2) laadt dezelfde pagina `/verkenner` als in Nemo en volgt wat je in het actieve tabblad van de Verkenner selecteert. Rechtermuismenu *Office Assistent* (Assistent openen, Metadateren, Classificeren) op bestanden, mappen en de achtergrond van een map; in Windows 11 onder *Meer opties weergeven*. Meerdere gekozen bestanden komen samen in één venster. Een map die een dossier of zaak is, krijgt een pictogram via `desktop.ini`. Installeren zonder beheerdersrechten met `installeer.cmd` (eigen Python in `%LOCALAPPDATA%\OfficeAssistent`). De zip `oa-verkenner-windows-basis.zip` wordt meegebouwd (`scripts/maak-verkenner-windows.mjs`). Ontwerp: `oa-uitrol/docs/ontwerp/verkenner-windows.md`.
+- Verkenner 0.8.1: de bestandslaag werkt ook op Windows (alternatieve gegevensstromen voor de afdruk bij platte tekst, `desktop.ini`, pypdf als pdftotext ontbreekt, `explorer /select`). De pagina `/verkenner` kent naast de lokale brug ook de brug in een pywebview-venster en noemt de werkomgeving *Windows Verkenner* als de brug dat zegt.
+
 ## 0.32.0 — 2026-12-01
 
 - **Verkenner 0.8.0: tekentjes achter de naam, zoals in de demo (alleen Nemo).** In de lijstweergave staan in de naamkolom kleine tekentjes in de kleuren van de demo: vertrouwelijk, in gebruik, wijzigingsvoorstel, legal hold, onder bewaartermijn, vergrendeld, persoonlijk, nog metadateren. Boven een tekentje zegt een tooltip wat het betekent. De uitbreiding voegt ze toe aan de GtkTreeView van Nemo; bij het tekenen wordt niets gelezen (de kenmerken komen van het lezen per bestand).

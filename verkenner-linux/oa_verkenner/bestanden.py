@@ -34,6 +34,18 @@ import time
 import zipfile
 
 from oa_verkenner import pdf
+
+# Dezelfde code draait onder Linux (Nemo) en Windows (naast de Verkenner).
+WINDOWS = os.name == "nt"
+
+
+def _gebruikersmap(soort):
+    """Waar de assistent zijn eigen bestanden bewaart: cache of data, per gebruiker."""
+    if WINDOWS:
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "OfficeAssistent", soort)
+    if soort == "cache":
+        return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner")
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"))
 from xml.etree import ElementTree as ET
 
 AFDRUK = "oa-afdruk"
@@ -155,9 +167,23 @@ def _lees_koppelingen():
     return _koppelingen
 
 
+def _windows_op_afstand(pad):
+    """Windows: een UNC-pad (\\\\server\\share) of een netwerkstation (een letter die naar een share wijst)."""
+    if pad.startswith("\\\\") or pad.startswith("//"):
+        return True
+    try:
+        import ctypes
+
+        return ctypes.windll.kernel32.GetDriveTypeW(os.path.splitdrive(pad)[0] + "\\") == 4  # DRIVE_REMOTE
+    except (AttributeError, OSError):
+        return False
+
+
 def op_afstand(pad):
-    """Staat dit bestand op een netwerkschijf (WebDAV via gvfs en dergelijke)?"""
+    """Staat dit bestand op een netwerkschijf (WebDAV via gvfs, SMB en dergelijke)?"""
     pad = os.path.abspath(pad)
+    if WINDOWS:
+        return _windows_op_afstand(pad)
     if "/gvfs/" in pad and pad.startswith("/run/user/"):
         return True
     for punt, soort_ in _lees_koppelingen():
@@ -187,7 +213,7 @@ def vernieuw_koppelingen():
 # niet naar de prullenbak); een kopie om alleen te lezen na LEESTIJD, en alle
 # kopieën zonder wachtende wijzigingen bij het starten en afsluiten.
 
-WERKKOPIE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner", "werkkopie")
+WERKKOPIE = os.path.join(_gebruikersmap("cache"), "werkkopie")
 WACHT = 1.5  # seconden na de laatste wijziging
 LEESTIJD = 600  # een kopie om te lezen: zoveel seconden na het laatste gebruik weg
 _schrijfslot = threading.RLock()  # één schrijver tegelijk (ook lokaal: geen twee herschrijvingen door elkaar)
@@ -567,6 +593,12 @@ def vervang(pad, tijdelijk, afstand=None):
 
 
 def _kopieer_xattrs(van, naar):
+    if WINDOWS:
+        for naam in (XATTR_AFDRUK, XATTR_KENMERKEN):
+            w = _xattr_lees(van, naam)
+            if w is not None:
+                _xattr_zet(naar, naam, w)
+        return
     try:
         for naam in os.listxattr(van):
             if naam.startswith("user."):
@@ -788,7 +820,18 @@ def eigenschappen(pad):
 # ---------------------------------------------------------------------------
 
 
+def _stroom(pad, naam):
+    """Windows: een alternatieve gegevensstroom (NTFS, ook over SMB): de tegenhanger van een uitgebreid attribuut."""
+    return "%s:%s" % (pad, naam)
+
+
 def _xattr_lees(pad, naam):
+    if WINDOWS:
+        try:
+            with open(_stroom(pad, naam), encoding="utf-8") as f:
+                return f.read() or None
+        except OSError:
+            return None
     try:
         return os.getxattr(pad, naam).decode("utf-8")
     except (OSError, AttributeError):
@@ -796,6 +839,18 @@ def _xattr_lees(pad, naam):
 
 
 def _xattr_zet(pad, naam, waarde):
+    if WINDOWS:
+        try:
+            if waarde is None:
+                os.remove(_stroom(pad, naam))
+            else:
+                with open(_stroom(pad, naam), "w", encoding="utf-8") as f:
+                    f.write(waarde)
+            return True
+        except FileNotFoundError:
+            return waarde is None
+        except OSError:
+            return False
     try:
         if waarde is None:
             os.removexattr(pad, naam)
@@ -880,6 +935,8 @@ def kan_afdruk(pad):
         return os.access(pad, os.W_OK)
     if kantoor(pad) or soort(pad) == "pdf":
         return os.access(pad, os.W_OK)
+    if WINDOWS:
+        return os.access(pad, os.W_OK) and _stromen_mogelijk(pad)
     try:
         os.listxattr(pad)
         return os.access(pad, os.W_OK)
@@ -891,7 +948,7 @@ def kan_afdruk(pad):
 # Kenmerken voor Nemo: wat het paneel van het platform weet
 # ---------------------------------------------------------------------------
 
-CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner", "kenmerken.json")
+CACHE = os.path.join(_gebruikersmap("cache"), "kenmerken.json")
 VELDEN = (
     "identificatie", "objecttype", "versie", "status", "classificatie", "bewarenTot", "vergrendeld", "geanonimiseerd", "persoonlijk", "vernietigd", "bijgewerkt",
     # Zoals in de demo: legal hold, onder bewaartermijn, nog metadateren, vertrouwelijk, een voorstel dat wacht; kenmerk, wie het laatst iets vastlegde; bij een map de soort.
@@ -1028,6 +1085,9 @@ def _pdf_html(pad):
     try:
         uit = subprocess.run(["pdftotext", "-layout", "-l", "50", lokaal(pad), "-"], capture_output=True, timeout=30, check=False)
         tekst = uit.stdout.decode("utf-8", "replace")
+    except FileNotFoundError:
+        # Geen pdftotext (Windows): pypdf, als dat er is.
+        tekst = _pypdf_tekst(lokaal(pad))
     except (OSError, subprocess.SubprocessError):
         return ""
     return "".join(_alinea(b) for b in re.split(r"\n\s*\n", tekst))
@@ -1109,6 +1169,8 @@ def zet_mapafdruk(map_, afdruk):
     a = {k: afdruk[k] for k in ("identificatie", "versie", "objecttype", "objecttypeVersie", "model") if afdruk.get(k) not in (None, "")}
     tekst = json.dumps(a, ensure_ascii=False, indent=1) + "\n"
     doel = os.path.join(map_, MAPAFDRUK)
+    if WINDOWS and os.path.exists(doel):
+        _zichtbaar(doel)  # Windows weigert een verborgen bestand te overschrijven
     try:
         with open(doel, "w", encoding="utf-8") as f:
             f.write(tekst)
@@ -1116,6 +1178,7 @@ def zet_mapafdruk(map_, afdruk):
             os.fsync(f.fileno())
     except OSError as e:
         raise Fout(500, "De map kon niet worden gemarkeerd: %s" % (_netwerkfout(e) if op_afstand(map_) else e.strerror))
+    _verberg(doel)
     if (lees_mapafdruk(map_) or {}).get("identificatie") != a["identificatie"]:
         raise Fout(502, "De netwerkschijf heeft de markering van de map (%s) niet opgeslagen. Probeer het later opnieuw." % MAPAFDRUK)
 
@@ -1202,7 +1265,7 @@ def map_html(map_):
 # Pictogram van een map (zoals in de demo) en "in gebruik"
 # ---------------------------------------------------------------------------
 
-ICONEN = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "icons", "hicolor", "scalable", "places")
+ICONEN = os.path.join(_gebruikersmap("data"), "iconen") if WINDOWS else os.path.join(_gebruikersmap("data"), "icons", "hicolor", "scalable", "places")
 
 
 def mappictogram(k):
@@ -1220,6 +1283,9 @@ def mappictogram(k):
 def zet_mappictogram(map_, k):
     """Het eigen pictogram van de map in Nemo (gvfs-metadata, per gebruiker op deze computer). Lukt het niet, dan blijft het een gewone map."""
     naam = mappictogram(k)
+    if WINDOWS:
+        _windows_mappictogram(map_, naam)
+        return
     bestand = os.path.join(ICONEN, "oa-map-%s.svg" % naam) if naam else None
     try:
         if bestand and os.path.isfile(bestand):
@@ -1254,3 +1320,97 @@ def in_gebruik(pad):
         except OSError:
             continue
     return None
+
+
+# ---------------------------------------------------------------------------
+# Windows
+# ---------------------------------------------------------------------------
+
+
+def _stromen_mogelijk(pad):
+    """Ondersteunt het volume alternatieve gegevensstromen (NTFS; een share op NTFS meestal ook)?"""
+    try:
+        import ctypes
+
+        if pad.startswith("\\\\"):
+            delen = pad.split("\\")
+            wortel = "\\".join(delen[:4]) + "\\"
+        else:
+            wortel = os.path.splitdrive(os.path.abspath(pad))[0] + "\\"
+        vlaggen = ctypes.c_ulong(0)
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(ctypes.c_wchar_p(wortel), None, 0, None, None, ctypes.byref(vlaggen), None, 0)
+        return bool(ok) and bool(vlaggen.value & 0x00040000)  # FILE_NAMED_STREAMS
+    except (AttributeError, OSError):
+        return False
+
+
+def _pypdf_tekst(pad, paginas=50):
+    try:
+        from pypdf import PdfReader  # type: ignore
+    except ImportError:
+        return ""
+    try:
+        lezer = PdfReader(pad)
+        return "\n\n".join((p.extract_text() or "") for p in lezer.pages[:paginas])
+    except Exception:  # noqa: BLE001 — een kapotte pdf: dan zonder tekst
+        return ""
+
+
+def _verberg(pad):
+    """Windows: verborgen (en bij desktop.ini ook systeem), zoals de Verkenner dat verwacht."""
+    if not WINDOWS:
+        return
+    try:
+        import ctypes
+
+        attr = 0x2 | (0x4 if os.path.basename(pad).lower() == "desktop.ini" else 0)  # HIDDEN, SYSTEM
+        ctypes.windll.kernel32.SetFileAttributesW(ctypes.c_wchar_p(pad), attr)
+    except (AttributeError, OSError):
+        pass
+
+
+def _zichtbaar(pad):
+    try:
+        import ctypes
+
+        ctypes.windll.kernel32.SetFileAttributesW(ctypes.c_wchar_p(pad), 0x80)  # NORMAL
+    except (AttributeError, OSError):
+        pass
+
+
+def _windows_mappictogram(map_, naam):
+    """Windows: het pictogram van een map via desktop.ini (IconResource), en de map als systeemmap zodat de Verkenner het leest.
+    Een desktop.ini die niet van de assistent is, laten we staan."""
+    import configparser
+    import ctypes
+
+    ini = os.path.join(map_, "desktop.ini")
+    c = configparser.ConfigParser(interpolation=None)
+    c.optionxform = str
+    try:
+        with open(ini, encoding="utf-16") as f:
+            c.read_file(f)
+    except (OSError, UnicodeError, configparser.Error):
+        try:
+            c.read(ini, encoding="utf-8")
+        except (OSError, UnicodeError, configparser.Error):
+            pass
+    eigen = c.has_option(".ShellClassInfo", "IconResource") and "OfficeAssistent" not in c.get(".ShellClassInfo", "IconResource")
+    if eigen:
+        return
+    if naam:
+        if not c.has_section(".ShellClassInfo"):
+            c.add_section(".ShellClassInfo")
+        # Met %LOCALAPPDATA%: elke medewerker met de assistent ziet het pictogram (de Verkenner vult de variabele in).
+        c.set(".ShellClassInfo", "IconResource", "%%LOCALAPPDATA%%\\OfficeAssistent\\data\\iconen\\oa-map-%s.ico,0" % naam)
+    elif c.has_section(".ShellClassInfo"):
+        c.remove_option(".ShellClassInfo", "IconResource")
+    try:
+        if os.path.exists(ini):
+            ctypes.windll.kernel32.SetFileAttributesW(ctypes.c_wchar_p(ini), 0x80)  # NORMAL, om te kunnen schrijven
+        with open(ini, "w", encoding="utf-16") as f:
+            c.write(f, space_around_delimiters=False)
+        _verberg(ini)
+        ctypes.windll.kernel32.SetFileAttributesW(ctypes.c_wchar_p(map_), 0x1 if naam else 0x10)  # READONLY: de Verkenner leest desktop.ini; anders DIRECTORY
+    except (OSError, AttributeError):
+        pass
