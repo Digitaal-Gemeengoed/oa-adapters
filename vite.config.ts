@@ -26,6 +26,7 @@ export default defineConfig({
         aanmelden: pagina("word/aanmelden.html"),
         collabora: pagina("collabora/index.html"),
         libreoffice: pagina("libreoffice/index.html"),
+        verkenner: pagina("verkenner/index.html"),
         collaboraProef: pagina("collabora-proef/index.html"),
         collaboraExtensie: pagina("collabora-extensie/index.html"),
       },

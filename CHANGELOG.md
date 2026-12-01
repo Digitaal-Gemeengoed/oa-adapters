@@ -1,5 +1,18 @@
 # Wijzigingen
 
+## 0.25.0 — 2026-12-01
+
+- **Verkenner op Linux (Nemo), fase A**: de Office Assistent voor bestanden die niet in een editor open staan. Nieuw in `verkenner-linux/` (versie 0.1.0):
+  - **Nemo-uitbreiding** (nemo-python): menu **Office Assistent** bij bestanden en mappen (Assistent openen, Metadateren, Classificeren); de kolommen Objecttype, Status (OA), Classificatie en Bewaren tot; emblemen voor in het platform, vergrendeld, geanonimiseerd en persoonlijk; een tabblad **Office Assistent** in Eigenschappen; en een balk boven de bestandenlijst met hoeveel documenten in de map in het platform staan.
+  - **Assistentvenster** `oa-verkenner` (GTK 3 en WebKitGTK 4.1): één venster per gebruiker naast de verkenner, met het webpaneel van de server. Een nieuwe keuze in Nemo gaat naar het venster dat al open is. Het paneel bereikt de bestanden via een brug in het venster (sleutel per start; alleen de gekozen bestanden).
+  - **Afdruk** in het bestand zelf als documenteigenschap `oa-afdruk` (docx, xlsx, pptx in `docProps/custom.xml`; odt, ods, odp in `meta.xml`), zoals de editors die schrijven; bij andere bestanden in het uitgebreide attribuut `user.oa.afdruk`. De kenmerken voor Nemo staan in `user.oa.kenmerken`, met een cache als het bestandssysteem geen attributen kent.
+  - `installeer.sh` en `verwijder.sh` (per gebruiker, zonder root; ontbrekende pakketten biedt het script aan via `apt-get`), en `oa-verkenner --versie`.
+  - Tests: `test/test_bestanden.py` (met LibreOffice: afdruk en eigenschappen worden door de editor herkend) en `test/test_brug.py`.
+- **Verkennerpagina** (`/verkenner`): de gekozen bestanden met hun stand, **Toon in de verkenner** en **Openen**, en bij meerdere bestanden **Naar het platform (n)**: één objecttype voor alle nieuwe bestanden, titel uit de documenteigenschappen of de bestandsnaam. Daaronder het paneel met Overzicht, Metadateren, Classificeren en Hulp. De kenmerken in Nemo worden op de achtergrond bijgewerkt.
+- `BestandAdapter` (`src/verkenner/`), werkomgeving `verkenner-nemo`: inhoud, bestand en afdruk via de brug; de inhoud vervangen kan niet (dat doet een editor).
+- De build maakt `dist/web/verkenner/oa-verkenner-basis.zip`; de integratielaag zet daar het adres van de omgeving in.
+- Afhankelijkheid oa-kern ^0.16.0 (registreren vanuit de verkennerpagina); oa-paneel 0.24.2.
+
 ## 0.24.1 — 2026-11-25
 
 - **LibreOffice-extensie 0.19.1**: plaatshouders worden ook herkend in een document dat als .docx is opgeslagen. LibreOffice bewaart de bladwijzer `oa-pii p2 [PERSOON 11]` in een .docx als `oa-pii_p2_%5BPERSOON_11%5D`; na heropenen vond de extensie daardoor geen plaatshouders. Een geanonimiseerd .docx werd niet herkend, de lijst bleef (vrijwel) leeg, en originelen tonen, terugzetten en bevestigen werkten er niet.

@@ -1,0 +1,35 @@
+html, body { margin: 0; height: 100%; }
+body { font-family: system-ui, sans-serif; font-size: 15px; color: #1b1b1b; background: #fff; }
+.vk { height: 100vh; display: flex; flex-direction: column; }
+.vk-status { margin: 0; padding: 6px 12px; font-size: 13px; background: #f3f2f1; border-bottom: 1px solid #e1dfdd; }
+.vk-status:empty, .vk-status:not([data-soort]) { display: none; }
+.vk-status[data-soort="fout"] { background: #fde7e9; color: #a4262c; }
+.vk-status[data-soort="waarschuwing"] { background: #fff4ce; color: #5c4400; }
+.vk-status[data-soort="succes"] { background: #dff6dd; color: #0b5a08; }
+.vk-uitleg { padding: 8px 16px 16px; line-height: 1.5; overflow-y: auto; }
+.vk-uitleg h1 { font-size: 20px; }
+.vk-paneel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* De gekozen bestanden */
+.vk-selectie { border-bottom: 1px solid #e1dfdd; background: #faf9f8; max-height: 38vh; display: flex; flex-direction: column; }
+.vk-kop { display: flex; align-items: center; gap: 8px; padding: 8px 12px 6px; }
+.vk-kop h1 { margin: 0; font-size: 14px; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vk-kop button, .vk-acties button, .vk-batch button { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid #c8c6c4; border-radius: 4px; background: #fff; cursor: pointer; }
+.vk-kop button:hover, .vk-acties button:hover, .vk-batch button:hover { background: #f3f2f1; }
+.vk-acties { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+.vk-acties button.vol, .vk-batch button.vol { background: #1a5ea8; border-color: #1a5ea8; color: #fff; }
+.vk-acties button.vol:hover, .vk-batch button.vol:hover { background: #154b86; }
+.vk-lijst { list-style: none; margin: 0; padding: 0 0 4px; overflow-y: auto; }
+.vk-lijst li button { width: 100%; display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; align-items: start; text-align: left; font: inherit; padding: 5px 12px; border: 0; background: none; cursor: pointer; }
+.vk-lijst li button:hover { background: #f3f2f1; }
+.vk-lijst li button[aria-current="true"] { background: #deecf9; }
+.vk-lijst .naam { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.vk-lijst .stand { grid-column: 2; font-size: 12px; color: #605e5c; }
+.vk-lijst .teken { font-size: 13px; line-height: 20px; }
+.vk-lijst .in { color: #107c10; }
+.vk-lijst .uit { color: #8a8886; }
+.vk-batch { margin: 0 12px 10px; padding: 10px 12px; border: 1px solid #c8c6c4; border-radius: 6px; background: #fff; display: grid; gap: 8px; }
+.vk-batch label { display: grid; gap: 4px; font-size: 13px; }
+.vk-batch select { font: inherit; padding: 4px; }
+.vk-batch p { margin: 0; font-size: 13px; color: #605e5c; }
+.vk-batch .knoppen { display: flex; gap: 6px; }

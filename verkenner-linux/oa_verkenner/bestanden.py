@@ -1,0 +1,615 @@
+# -*- coding: utf-8 -*-
+"""Wat de assistent in de verkenner met een bestand doet, zonder editor.
+
+- **Afdruk** (de identificatie in het platform): in een kantoorbestand de
+  eigen documenteigenschap ``oa-afdruk`` (JSON), dezelfde als in Word en
+  LibreOffice; in docx, xlsx en pptx in ``docProps/custom.xml``, in odt, ods
+  en odp in ``meta.xml``. Andere bestanden: het attribuut ``user.oa.afdruk``
+  van het bestandssysteem.
+- **Eigenschappen**: de standaardeigenschappen (titel, onderwerp …) en de
+  eigen eigenschappen van een kantoorbestand lezen en schrijven.
+- **Inhoud**: de tekst als eenvoudige html (koppen en alinea's), voor de
+  suggesties bij metadateren en classificeren.
+- **Kenmerken** voor Nemo (status, classificatie, bewaren tot): als
+  attributen ``user.oa.*``, met een cache in de map van de gebruiker voor
+  bestandssystemen zonder attributen.
+
+Een bestand wordt nooit half geschreven: eerst een kopie naast het bestand,
+dan hernoemen (zo blijft ook het origineel bij een fout heel).
+"""
+
+import base64
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from xml.etree import ElementTree as ET
+
+AFDRUK = "oa-afdruk"
+XATTR_AFDRUK = "user.oa.afdruk"
+XATTR_KENMERKEN = "user.oa.kenmerken"
+
+OOXML = {".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm"}
+ODF = {".odt", ".ods", ".odp"}
+TEKST = {".txt", ".md", ".csv"}
+
+MEDIATYPE = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".csv": "text/csv",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+
+NS = {
+    "cp": "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+    "dc": "http://purl.org/dc/elements/1.1/",
+    "dcterms": "http://purl.org/dc/terms/",
+    "xsi": "http://www.w3.org/2001/XMLSchema-instance",
+    "op": "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties",
+    "vt": "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes",
+    "ct": "http://schemas.openxmlformats.org/package/2006/content-types",
+    "rel": "http://schemas.openxmlformats.org/package/2006/relationships",
+    "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+    "meta": "urn:oasis:names:tc:opendocument:xmlns:meta:1.0",
+    "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+}
+for _p, _u in NS.items():
+    # custom.xml en [Content_Types].xml schrijft Office zonder voorvoegsel; wij ook.
+    if _p not in ("op", "ct", "rel"):
+        ET.register_namespace(_p, _u)
+
+CUSTOM_FMTID = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
+CUSTOM_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties"
+CUSTOM_CT = "application/vnd.openxmlformats-officedocument.custom-properties+xml"
+
+# Standaardeigenschap → (OOXML core.xml, ODF meta.xml)
+STANDAARD = {
+    "titel": ("dc:title", "dc:title"),
+    "onderwerp": ("dc:subject", "dc:subject"),
+    "trefwoorden": ("cp:keywords", "meta:keyword"),
+    "auteur": ("dc:creator", "meta:initial-creator"),
+    "omschrijving": ("dc:description", "dc:description"),
+    "categorie": ("cp:category", None),
+    "status": ("cp:contentStatus", None),
+    "taal": ("dc:language", "dc:language"),
+}
+
+
+class Fout(Exception):
+    """Een melding voor de medewerker; status zoals HTTP."""
+
+    def __init__(self, status, melding):
+        super().__init__(melding)
+        self.status = status
+        self.melding = melding
+
+
+def extensie(pad):
+    return os.path.splitext(pad)[1].lower()
+
+
+def soort(pad):
+    """ooxml, odf, tekst, pdf of overig."""
+    e = extensie(pad)
+    if e in OOXML:
+        return "ooxml"
+    if e in ODF:
+        return "odf"
+    if e in TEKST:
+        return "tekst"
+    if e == ".pdf":
+        return "pdf"
+    return "overig"
+
+
+def kantoor(pad):
+    return soort(pad) in ("ooxml", "odf")
+
+
+def controleer(pad):
+    if not os.path.isfile(pad):
+        raise Fout(404, "Dit bestand bestaat niet (meer): %s" % pad)
+    if not os.access(pad, os.R_OK):
+        raise Fout(403, "Je mag dit bestand niet lezen: %s" % pad)
+
+
+def sha256(pad):
+    h = hashlib.sha256()
+    with open(pad, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            h.update(blok)
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Zip-bestanden bijwerken (docx, odt …): kopie, dan hernoemen
+# ---------------------------------------------------------------------------
+
+
+def _lees_zip(pad, naam):
+    try:
+        with zipfile.ZipFile(pad) as z:
+            try:
+                return z.read(naam)
+            except KeyError:
+                return None
+    except zipfile.BadZipFile:
+        raise Fout(422, "Dit bestand is beschadigd of geen geldig kantoorbestand: %s" % os.path.basename(pad))
+
+
+def _schrijf_zip(pad, wijzigingen):
+    """Vervangt of voegt onderdelen toe (naam → bytes); de rest blijft byte voor byte gelijk."""
+    if not os.access(pad, os.W_OK):
+        raise Fout(403, "Je mag dit bestand niet wijzigen: %s" % os.path.basename(pad))
+    map_ = os.path.dirname(os.path.abspath(pad))
+    fd, tijdelijk = tempfile.mkstemp(prefix=".oa-", suffix=extensie(pad), dir=map_)
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(pad) as oud, zipfile.ZipFile(tijdelijk, "w") as nieuw:
+            gedaan = set()
+            for item in oud.infolist():
+                if item.filename in wijzigingen:
+                    nieuw.writestr(item, wijzigingen[item.filename], compress_type=item.compress_type)
+                    gedaan.add(item.filename)
+                else:
+                    nieuw.writestr(item, oud.read(item.filename), compress_type=item.compress_type)
+            for naam, data in wijzigingen.items():
+                if naam not in gedaan:
+                    nieuw.writestr(naam, data, compress_type=zipfile.ZIP_DEFLATED)
+        shutil.copystat(pad, tijdelijk)
+        _kopieer_xattrs(pad, tijdelijk)
+        os.replace(tijdelijk, pad)
+    except Exception:
+        try:
+            os.unlink(tijdelijk)
+        except OSError:
+            pass
+        raise
+
+
+def _kopieer_xattrs(van, naar):
+    try:
+        for naam in os.listxattr(van):
+            if naam.startswith("user."):
+                os.setxattr(naar, naam, os.getxattr(van, naam))
+    except (OSError, AttributeError):
+        pass
+
+
+def _xml(data):
+    return ET.fromstring(data)
+
+
+def _bytes(el):
+    """Serialiseren; custom.xml, [Content_Types].xml en .rels met hun namespace als standaard (zoals Office)."""
+    standaard = next((u for p, u in NS.items() if p in ("op", "ct", "rel") and el.tag.startswith("{%s}" % u)), None)
+    if standaard:
+        # Tijdelijk voorvoegsel, daarna weg: ElementTree kan geen standaardnamespace
+        # schrijven naast attributen zonder namespace (Id, Type, PartName).
+        ET.register_namespace("oatmp", standaard)
+        tekst = ET.tostring(el, encoding="unicode")
+        tekst = tekst.replace("<oatmp:", "<").replace("</oatmp:", "</").replace("xmlns:oatmp=", "xmlns=")
+    else:
+        tekst = ET.tostring(el, encoding="unicode")
+    return b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + tekst.encode("utf-8")
+
+
+def _q(naam):
+    p, n = naam.split(":")
+    return "{%s}%s" % (NS[p], n)
+
+
+# ---------------------------------------------------------------------------
+# Eigen eigenschappen
+# ---------------------------------------------------------------------------
+
+
+def _ooxml_eigen(pad):
+    data = _lees_zip(pad, "docProps/custom.xml")
+    if not data:
+        return {}
+    uit = {}
+    for p in _xml(data).findall(_q("op:property")):
+        naam = p.get("name")
+        waarde = "".join(p.itertext())
+        if naam:
+            uit[naam] = waarde
+    return uit
+
+
+def _ooxml_zet_eigen(pad, naam, waarde):
+    data = _lees_zip(pad, "docProps/custom.xml")
+    wortel = _xml(data) if data else ET.Element(_q("op:Properties"))
+    props = wortel.findall(_q("op:property"))
+    bestaand = next((p for p in props if p.get("name") == naam), None)
+    wijzigingen = {}
+    if waarde is None:
+        if bestaand is None:
+            return
+        wortel.remove(bestaand)
+    else:
+        if bestaand is None:
+            pid = max([int(p.get("pid", "1")) for p in props] + [1]) + 1
+            bestaand = ET.SubElement(wortel, _q("op:property"), {"fmtid": CUSTOM_FMTID, "pid": str(pid), "name": naam})
+        for k in list(bestaand):
+            bestaand.remove(k)
+        ET.SubElement(bestaand, _q("vt:lpwstr")).text = waarde
+    wijzigingen["docProps/custom.xml"] = _bytes(wortel)
+    if not data:
+        # Nieuw onderdeel: ook in [Content_Types].xml en _rels/.rels.
+        ct = _xml(_lees_zip(pad, "[Content_Types].xml"))
+        if not any(o.get("PartName") == "/docProps/custom.xml" for o in ct.findall(_q("ct:Override"))):
+            ET.SubElement(ct, _q("ct:Override"), {"PartName": "/docProps/custom.xml", "ContentType": CUSTOM_CT})
+        wijzigingen["[Content_Types].xml"] = _bytes(ct)
+        rels = _xml(_lees_zip(pad, "_rels/.rels"))
+        if not any(r.get("Type") == CUSTOM_REL for r in rels.findall(_q("rel:Relationship"))):
+            ids = {r.get("Id") for r in rels.findall(_q("rel:Relationship"))}
+            n = 1
+            while "rIdOa%d" % n in ids:
+                n += 1
+            ET.SubElement(rels, _q("rel:Relationship"), {"Id": "rIdOa%d" % n, "Type": CUSTOM_REL, "Target": "docProps/custom.xml"})
+        wijzigingen["_rels/.rels"] = _bytes(rels)
+    _schrijf_zip(pad, wijzigingen)
+
+
+def _odf_meta(pad):
+    data = _lees_zip(pad, "meta.xml")
+    if not data:
+        wortel = ET.Element(_q("office:document-meta"), {_q("office:version"): "1.3"})
+        ET.SubElement(wortel, _q("office:meta"))
+        return wortel
+    return _xml(data)
+
+
+def _odf_eigen(pad):
+    meta = _odf_meta(pad).find(_q("office:meta"))
+    if meta is None:
+        return {}
+    return {u.get(_q("meta:name")): "".join(u.itertext()) for u in meta.findall(_q("meta:user-defined")) if u.get(_q("meta:name"))}
+
+
+def _odf_zet_eigen(pad, naam, waarde):
+    wortel = _odf_meta(pad)
+    meta = wortel.find(_q("office:meta"))
+    if meta is None:
+        meta = ET.SubElement(wortel, _q("office:meta"))
+    bestaand = next((u for u in meta.findall(_q("meta:user-defined")) if u.get(_q("meta:name")) == naam), None)
+    if waarde is None:
+        if bestaand is None:
+            return
+        meta.remove(bestaand)
+    else:
+        if bestaand is None:
+            bestaand = ET.SubElement(meta, _q("meta:user-defined"), {_q("meta:name"): naam})
+        bestaand.text = waarde
+    _schrijf_zip(pad, {"meta.xml": _bytes(wortel)})
+
+
+def lees_eigen(pad):
+    s = soort(pad)
+    if s == "ooxml":
+        return _ooxml_eigen(pad)
+    if s == "odf":
+        return _odf_eigen(pad)
+    return {}
+
+
+def zet_eigen(pad, naam, waarde):
+    """Eén eigen eigenschap; None haalt haar weg."""
+    s = soort(pad)
+    if s == "ooxml":
+        _ooxml_zet_eigen(pad, naam, waarde)
+    elif s == "odf":
+        _odf_zet_eigen(pad, naam, waarde)
+    else:
+        raise Fout(409, "Dit soort bestand heeft geen documenteigenschappen.")
+
+
+# ---------------------------------------------------------------------------
+# Standaardeigenschappen
+# ---------------------------------------------------------------------------
+
+
+def lees_standaard(pad):
+    s = soort(pad)
+    uit = {}
+    if s == "ooxml":
+        data = _lees_zip(pad, "docProps/core.xml")
+        if data:
+            w = _xml(data)
+            for naam, (ox, _) in STANDAARD.items():
+                el = w.find(_q(ox))
+                if el is not None and (el.text or "").strip():
+                    uit[naam] = el.text.strip()
+    elif s == "odf":
+        meta = _odf_meta(pad).find(_q("office:meta"))
+        if meta is not None:
+            for naam, (_, od) in STANDAARD.items():
+                if not od:
+                    continue
+                if naam == "trefwoorden":
+                    woorden = [k.text.strip() for k in meta.findall(_q(od)) if (k.text or "").strip()]
+                    if woorden:
+                        uit[naam] = ", ".join(woorden)
+                    continue
+                el = meta.find(_q(od))
+                if el is None and naam == "auteur":
+                    el = meta.find(_q("dc:creator"))
+                if el is not None and (el.text or "").strip():
+                    uit[naam] = el.text.strip()
+    return uit
+
+
+def zet_standaard(pad, naam, waarde):
+    if naam not in STANDAARD:
+        raise Fout(400, "Onbekende eigenschap: %s" % naam)
+    s = soort(pad)
+    waarde = (waarde or "").strip()
+    if s == "ooxml":
+        data = _lees_zip(pad, "docProps/core.xml")
+        wortel = _xml(data) if data else ET.Element(_q("cp:coreProperties"))
+        tag = _q(STANDAARD[naam][0])
+        el = wortel.find(tag)
+        if not waarde:
+            if el is not None:
+                wortel.remove(el)
+        else:
+            if el is None:
+                el = ET.SubElement(wortel, tag)
+            el.text = waarde
+        _schrijf_zip(pad, {"docProps/core.xml": _bytes(wortel)})
+    elif s == "odf":
+        od = STANDAARD[naam][1]
+        if not od:
+            raise Fout(409, "Een OpenDocument-bestand kent de eigenschap %s niet." % naam)
+        wortel = _odf_meta(pad)
+        meta = wortel.find(_q("office:meta"))
+        if meta is None:
+            meta = ET.SubElement(wortel, _q("office:meta"))
+        for el in meta.findall(_q(od)):
+            meta.remove(el)
+        if waarde:
+            if naam == "trefwoorden":
+                for w in [x.strip() for x in waarde.split(",") if x.strip()]:
+                    ET.SubElement(meta, _q(od)).text = w
+            else:
+                ET.SubElement(meta, _q(od)).text = waarde
+        _schrijf_zip(pad, {"meta.xml": _bytes(wortel)})
+    else:
+        raise Fout(409, "Dit soort bestand heeft geen documenteigenschappen.")
+
+
+def eigenschappen(pad):
+    """Zoals Documenteigenschappen in het contract: {standaard, eigen}."""
+    return {"standaard": lees_standaard(pad), "eigen": lees_eigen(pad)}
+
+
+# ---------------------------------------------------------------------------
+# Afdruk: in het bestand, of als attribuut van het bestandssysteem
+# ---------------------------------------------------------------------------
+
+
+def _xattr_lees(pad, naam):
+    try:
+        return os.getxattr(pad, naam).decode("utf-8")
+    except (OSError, AttributeError):
+        return None
+
+
+def _xattr_zet(pad, naam, waarde):
+    try:
+        if waarde is None:
+            os.removexattr(pad, naam)
+        else:
+            os.setxattr(pad, naam, waarde.encode("utf-8"))
+        return True
+    except (OSError, AttributeError):
+        return False
+
+
+def lees_afdruk(pad):
+    try:
+        w = lees_eigen(pad).get(AFDRUK) if kantoor(pad) else None
+    except Fout:
+        w = None
+    w = w or _xattr_lees(pad, XATTR_AFDRUK)
+    if not w:
+        return None
+    try:
+        a = json.loads(w)
+        return a if isinstance(a, dict) and a.get("identificatie") else None
+    except ValueError:
+        return None
+
+
+def zet_afdruk(pad, afdruk):
+    tekst = json.dumps(afdruk, ensure_ascii=False, separators=(",", ":"))
+    if kantoor(pad):
+        zet_eigen(pad, AFDRUK, tekst)
+        _xattr_zet(pad, XATTR_AFDRUK, tekst)
+        return "bestand"
+    if _xattr_zet(pad, XATTR_AFDRUK, tekst):
+        return "attribuut"
+    raise Fout(409, "Dit bestandssysteem bewaart geen kenmerken bij het bestand; de assistent kan dit bestand na vastleggen niet herkennen.")
+
+
+def kan_afdruk(pad):
+    """Kan de afdruk hier bewaard worden (in het bestand of als attribuut)?"""
+    if kantoor(pad):
+        return os.access(pad, os.W_OK)
+    try:
+        os.listxattr(pad)
+        return os.access(pad, os.W_OK)
+    except (OSError, AttributeError):
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Kenmerken voor Nemo: wat het paneel van het platform weet
+# ---------------------------------------------------------------------------
+
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner", "kenmerken.json")
+VELDEN = ("identificatie", "objecttype", "versie", "status", "classificatie", "bewarenTot", "vergrendeld", "geanonimiseerd", "persoonlijk", "bijgewerkt")
+
+
+def _cache_lees():
+    try:
+        with open(CACHE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _cache_schrijf(c):
+    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+    fd, t = tempfile.mkstemp(dir=os.path.dirname(CACHE))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(c, f, ensure_ascii=False)
+    os.replace(t, CACHE)
+
+
+def zet_kenmerken(pad, kenmerken):
+    k = {n: kenmerken[n] for n in VELDEN if n in kenmerken and kenmerken[n] not in (None, "")}
+    tekst = json.dumps(k, ensure_ascii=False, separators=(",", ":"))
+    if not _xattr_zet(pad, XATTR_KENMERKEN, tekst):
+        c = _cache_lees()
+        c[os.path.abspath(pad)] = k
+        _cache_schrijf(c)
+
+
+def lees_kenmerken(pad, met_afdruk=True):
+    """Wat de verkenner over het bestand toont; snel, zonder netwerk."""
+    w = _xattr_lees(pad, XATTR_KENMERKEN)
+    k = {}
+    if w:
+        try:
+            k = json.loads(w)
+        except ValueError:
+            k = {}
+    else:
+        k = dict(_cache_lees().get(os.path.abspath(pad), {}))
+    if met_afdruk:
+        a = lees_afdruk(pad)
+        if a:
+            # De afdruk in het bestand wint: een kopie van een ander stuk heeft een andere.
+            if k.get("identificatie") and k["identificatie"] != a["identificatie"]:
+                k = {}
+            k.setdefault("identificatie", a["identificatie"])
+            k.setdefault("objecttype", a.get("objecttype"))
+            k.setdefault("versie", a.get("versie"))
+        elif k.get("identificatie"):
+            # Kenmerken zonder afdruk (bijvoorbeeld na kopiëren naar een schijf zonder attributen): niet vertrouwen.
+            k = {}
+    return {n: v for n, v in k.items() if v not in (None, "")}
+
+
+# ---------------------------------------------------------------------------
+# Inhoud als html
+# ---------------------------------------------------------------------------
+
+
+def _alinea(tekst, kop=0):
+    t = html.escape(tekst.strip())
+    if not t:
+        return ""
+    return "<h%d>%s</h%d>" % (kop, t, kop) if kop else "<p>%s</p>" % t
+
+
+def _docx_html(pad):
+    data = _lees_zip(pad, "word/document.xml")
+    if not data:
+        return ""
+    w = _xml(data)
+    delen = []
+    for p in w.iter(_q("w:p")):
+        stijl = p.find("%s/%s" % (_q("w:pPr"), _q("w:pStyle")))
+        naam = (stijl.get(_q("w:val")) if stijl is not None else "") or ""
+        m = re.match(r"(?i)(heading|kop)\s*(\d)", naam)
+        kop = int(m.group(2)) if m else (1 if naam.lower() == "title" else 0)
+        tekst = "".join(t.text or "" for t in p.iter(_q("w:t")))
+        delen.append(_alinea(tekst, min(kop, 6)))
+    return "".join(delen)
+
+
+def _odf_html(pad):
+    data = _lees_zip(pad, "content.xml")
+    if not data:
+        return ""
+    w = _xml(data)
+    delen = []
+    for el in w.iter():
+        if el.tag == _q("text:h"):
+            niveau = int(el.get(_q("text:outline-level"), "1") or 1)
+            delen.append(_alinea("".join(el.itertext()), min(max(niveau, 1), 6)))
+        elif el.tag == _q("text:p"):
+            delen.append(_alinea("".join(el.itertext())))
+    return "".join(delen)
+
+
+def _pdf_html(pad):
+    try:
+        uit = subprocess.run(["pdftotext", "-layout", "-l", "50", pad, "-"], capture_output=True, timeout=30, check=False)
+        tekst = uit.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return "".join(_alinea(b) for b in re.split(r"\n\s*\n", tekst))
+
+
+def _tekst_html(pad):
+    with open(pad, "rb") as f:
+        tekst = f.read(2 << 20).decode("utf-8", "replace")
+    return "".join(_alinea(b) for b in re.split(r"\n\s*\n", tekst))
+
+
+def inhoud_html(pad):
+    """De tekst van het bestand als eenvoudige html; leeg als er geen tekst uit te halen is."""
+    controleer(pad)
+    e = extensie(pad)
+    if e in (".docx", ".docm"):
+        lijf = _docx_html(pad)
+    elif e == ".odt":
+        lijf = _odf_html(pad)
+    elif e in (".ods", ".odp"):
+        lijf = _odf_html(pad)
+    elif e == ".pdf":
+        lijf = _pdf_html(pad)
+    elif e in TEKST:
+        lijf = _tekst_html(pad)
+    else:
+        lijf = ""
+    titel = html.escape(lees_standaard(pad).get("titel") or os.path.splitext(os.path.basename(pad))[0]) if kantoor(pad) else html.escape(os.path.splitext(os.path.basename(pad))[0])
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>%s</title></head><body>%s</body></html>' % (titel, lijf)
+
+
+def bestand_base64(pad):
+    controleer(pad)
+    if os.path.getsize(pad) > 200 * 1024 * 1024:
+        raise Fout(413, "Dit bestand is groter dan 200 MB; dat legt de assistent niet vast.")
+    with open(pad, "rb") as f:
+        return base64.b64encode(f.read()).decode("ascii")
+
+
+def formaat(pad):
+    e = extensie(pad).lstrip(".")
+    return e or "bin"
+
+
+def mediatype(pad):
+    return MEDIATYPE.get(extensie(pad), "application/octet-stream")

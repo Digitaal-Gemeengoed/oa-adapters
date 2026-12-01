@@ -1,0 +1,259 @@
+import { isModule, plaatsPaneel, type ModuleId } from "@digitaalgemeengoed/oa-paneel";
+import "@digitaalgemeengoed/oa-paneel/style.css";
+import { LEES, rollenVan, type Objecttype } from "@digitaalgemeengoed/oa-contract";
+import { registreer, Verbinding } from "@digitaalgemeengoed/oa-kern";
+import { statusbalk, toonProbleem, zorgVoorInlog } from "../src/host/statusbalk";
+import { BestandAdapter, Brug, kanaal, kenmerkenVan, leesObject, type BestandInfo, type BrugStatus } from "../src/verkenner/bestandsadapter";
+import "./verkenner.css";
+
+/**
+ * Het assistentvenster naast de verkenner (oa-verkenner, Nemo op Linux).
+ * De verkenner geeft de gekozen bestanden; hier staat de lijst, en voor het
+ * gekozen bestand het gewone paneel met de modules die zonder open document
+ * zin hebben: Overzicht (vastleggen), Metadateren, Classificeren en Help.
+ *
+ * #brug=kanaal&sleutel=<sleutel>&module=<module>: de sleutel bewaren we alleen
+ * in dit tabblad (sessionStorage), zodat inloggen of herladen hem niet
+ * kwijtraakt.
+ */
+const OPSLAG = "oa-verkenner-brug";
+const MODULES: ModuleId[] = ["ovz", "meta", "clas", "help"];
+const meld = statusbalk(document.getElementById("status")!, "");
+
+function leesSleutel(): { sleutel: string; module?: ModuleId } | null {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("brug") && h.get("sleutel")) {
+    const m = h.get("module");
+    const s = { sleutel: h.get("sleutel")!, module: isModule(m) ? m : undefined };
+    try {
+      sessionStorage.setItem(OPSLAG, JSON.stringify(s));
+    } catch {
+      /* alleen voor nu */
+    }
+    history.replaceState(null, "", location.pathname);
+    return s;
+  }
+  try {
+    const w = sessionStorage.getItem(OPSLAG);
+    return w ? JSON.parse(w) : null;
+  } catch {
+    return null;
+  }
+}
+
+let brug: Brug;
+let stand: BrugStatus;
+let gekozen = "";
+let module: ModuleId | undefined;
+let weg: (() => void) | null = null;
+let ververs: ReturnType<typeof setInterval> | undefined;
+
+async function start() {
+  const s = leesSleutel();
+  if (!s || !kanaal()) {
+    document.querySelector("#paneel .oa-laden-vast")?.remove();
+    document.getElementById("uitleg")!.hidden = false;
+    return;
+  }
+  if (!(await zorgVoorInlog())) return;
+  brug = new Brug(s.sleutel);
+  module = s.module;
+  window.addEventListener("oa-verkenner-selectie", (e) => {
+    const m = (e as CustomEvent<{ module?: string }>).detail?.module;
+    module = isModule(m) ? m : module;
+    gekozen = "";
+    void laad();
+  });
+  await laad();
+}
+
+async function laad() {
+  try {
+    stand = await brug.status();
+  } catch (e) {
+    document.querySelector("#paneel .oa-laden-vast")?.remove();
+    toonProbleem(document.getElementById("paneel")!, (e as Error).message);
+    return;
+  }
+  if (!stand.bestanden.length) {
+    weg?.();
+    weg = null;
+    document.getElementById("selectie")!.hidden = true;
+    document.getElementById("paneel")!.innerHTML = '<p class="vk-uitleg">Geen bestanden gekozen die de assistent kan lezen. Kies in de verkenner een document (docx, odt, pdf, txt …) en dan <strong>Office Assistent</strong>.</p>';
+    return;
+  }
+  if (!stand.bestanden.some((b) => b.id === gekozen)) gekozen = stand.bestanden[0]!.id;
+  toonSelectie();
+  toonPaneel();
+  // Op de achtergrond: wat het platform weet, naar de verkenner (emblemen, kolommen).
+  void bijwerken(stand.bestanden.filter((b) => b.kenmerken.identificatie));
+}
+
+function bestand(id = gekozen): BestandInfo {
+  return stand.bestanden.find((b) => b.id === id)!;
+}
+
+function standTekst(b: BestandInfo): string {
+  const k = b.kenmerken;
+  if (!k.identificatie) return "nog niet in het platform";
+  return [k.objecttype, k.versie ? `versie ${k.versie}` : "", k.status, k.vergrendeld ? "vergrendeld" : "", k.persoonlijk ? "persoonlijk" : ""].filter(Boolean).join(" · ");
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, eigenschappen: Partial<HTMLElementTagNameMap[K]> = {}, ...kinderen: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = Object.assign(document.createElement(tag), eigenschappen);
+  e.append(...kinderen);
+  return e;
+}
+
+function toonSelectie() {
+  const sectie = document.getElementById("selectie")!;
+  sectie.hidden = false;
+  sectie.replaceChildren();
+  const b = bestand();
+  const meer = stand.bestanden.length > 1;
+  const kop = el("div", { className: "vk-kop" }, el("h1", { title: `${b.map}/${b.naam}` }, meer ? `${stand.bestanden.length} bestanden` : b.naam));
+  sectie.append(kop);
+  const acties = el("div", { className: "vk-acties" });
+  const adapter = adapterVoor(b);
+  acties.append(
+    el("button", { type: "button", onclick: () => void adapter.tonenInVerkenner().catch(fout) }, "Toon in de verkenner"),
+    el("button", { type: "button", onclick: () => void adapter.openen().catch(fout) }, "Openen"),
+  );
+  const nieuw = stand.bestanden.filter((x) => !x.kenmerken.identificatie && x.kanAfdruk);
+  if (meer && nieuw.length) {
+    acties.append(el("button", { type: "button", className: "vol", onclick: () => toonBatch(nieuw) }, `Naar het platform (${nieuw.length})`));
+  }
+  sectie.append(acties);
+  if (meer) {
+    const lijst = el("ul", { className: "vk-lijst" });
+    for (const x of stand.bestanden) {
+      const knop = el(
+        "button",
+        { type: "button", onclick: () => kies(x.id) },
+        el("span", { className: `teken ${x.kenmerken.identificatie ? "in" : "uit"}`, ariaHidden: "true" }, x.kenmerken.identificatie ? "●" : "○"),
+        el("span", { className: "naam" }, x.naam),
+        el("span", { className: "stand" }, standTekst(x)),
+      );
+      knop.setAttribute("aria-current", String(x.id === gekozen));
+      lijst.append(el("li", {}, knop));
+    }
+    sectie.append(lijst);
+  }
+}
+
+function kies(id: string) {
+  if (id === gekozen) return;
+  gekozen = id;
+  toonSelectie();
+  toonPaneel();
+}
+
+function adapterVoor(b: BestandInfo): BestandAdapter {
+  return new BestandAdapter(brug, b, stand, meld, () => void naWijziging(b.id));
+}
+
+function toonPaneel() {
+  weg?.();
+  const plek = document.getElementById("paneel")!;
+  plek.replaceChildren();
+  const b = bestand();
+  const adapter = adapterVoor(b);
+  weg = plaatsPaneel(plek, adapter, { knoppen: "boven", module: module ?? "ovz", modules: MODULES });
+  module = undefined;
+  // Zolang dit bestand open staat: de kenmerken bijhouden (het paneel kan classificeren, de status wijzigen …).
+  clearInterval(ververs);
+  ververs = setInterval(() => void naWijziging(b.id, false), 20_000);
+}
+
+/** Na een schrijfactie (of af en toe): afdruk en platform opnieuw lezen, de verkenner bijwerken. */
+async function naWijziging(id: string, lijst = true) {
+  try {
+    const b = (await brug.vraag<BestandInfo>("GET", `/bestand/${encodeURIComponent(id)}`)) as BestandInfo;
+    const i = stand.bestanden.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    stand.bestanden[i] = b;
+    if (b.kenmerken.identificatie) await bijwerken([b]);
+    if (lijst) toonSelectie();
+  } catch {
+    /* het bestand is weg of hernoemd: de volgende selectie lost dat op */
+  }
+}
+
+/** Per bestand het object in het platform lezen en de kenmerken naar de verkenner schrijven. */
+async function bijwerken(lijst: BestandInfo[]) {
+  const rij = [...lijst];
+  const werker = async () => {
+    for (let b = rij.shift(); b; b = rij.shift()) {
+      try {
+        const o = await leesObject(b.kenmerken.identificatie!);
+        if (!o) continue;
+        b.kenmerken = await adapterVoor(b).zetKenmerken(kenmerkenVan(o));
+      } catch {
+        /* geen verbinding: de verkenner houdt wat hij had */
+      }
+    }
+  };
+  await Promise.all([werker(), werker(), werker()]);
+  if (lijst.length > 1) toonSelectie();
+}
+
+/** Meerdere bestanden in één keer naar het platform: één objecttype, de titel uit het bestand; de rest per stuk aanvullen. */
+async function toonBatch(nieuw: BestandInfo[]) {
+  const sectie = document.getElementById("selectie")!;
+  sectie.querySelector(".vk-batch")?.remove();
+  const vak = el("form", { className: "vk-batch" });
+  vak.append(el("p", {}, "De assistent laadt de objecttypen…"));
+  sectie.insertBefore(vak, sectie.querySelector(".vk-lijst"));
+  let typen: Objecttype[];
+  try {
+    const r = await fetch(LEES.objecttypen, { credentials: "same-origin", headers: { "x-oa-verzoek": "1" } });
+    if (!r.ok) throw new Error(`Het platform gaf fout ${r.status}`);
+    typen = (await r.json()) as Objecttype[];
+  } catch (e) {
+    vak.replaceChildren(el("p", {}, `De objecttypen konden niet worden geladen: ${(e as Error).message}`));
+    return;
+  }
+  const keuze = el("select", { name: "objecttype", required: true });
+  for (const t of typen) keuze.append(el("option", { value: t.naam }, t.titel || t.naam));
+  const knop = el("button", { type: "submit", className: "vol" }, `Vastleggen (${nieuw.length})`);
+  vak.replaceChildren(
+    el("label", {}, "Objecttype voor alle bestanden", keuze),
+    el("p", {}, "De titel komt uit de documenteigenschappen of de bestandsnaam. Wat verder nog ontbreekt, vul je daarna per stuk aan (Metadateren, Classificeren)."),
+    el("div", { className: "knoppen" }, knop, el("button", { type: "button", onclick: () => vak.remove() }, "Annuleren")),
+  );
+  vak.onsubmit = async (e) => {
+    e.preventDefault();
+    knop.disabled = true;
+    const type = typen.find((t) => t.naam === keuze.value)!;
+    const titelVeld = rollenVan(type.schema).titel;
+    const verbinding = new Verbinding();
+    let gelukt = 0;
+    const fouten: string[] = [];
+    for (const [i, b] of nieuw.entries()) {
+      knop.textContent = `Bezig: ${i + 1} van ${nieuw.length}…`;
+      const adapter = adapterVoor(b);
+      verbinding.zetOmgeving(adapter.werkomgeving(), navigator.userAgent);
+      try {
+        const eig = b.soort === "ooxml" || b.soort === "odf" ? await adapter.leesEigenschappen().catch(() => null) : null;
+        const titel = eig?.standaard.titel || b.naam.replace(/\.[^.]+$/, "");
+        await registreer(adapter, verbinding, type.naam, titelVeld ? { [titelVeld]: titel } : {}, "zakelijk", type);
+        gelukt++;
+      } catch (x) {
+        fouten.push(`${b.naam}: ${(x as Error).message}`);
+      }
+    }
+    vak.remove();
+    meld(
+      fouten.length
+        ? { soort: "waarschuwing", tekst: `${gelukt} van ${nieuw.length} vastgelegd. Niet gelukt: ${fouten.join("; ")}` }
+        : { soort: "succes", tekst: `${gelukt} ${gelukt === 1 ? "bestand" : "bestanden"} vastgelegd als ${type.titel || type.naam}. Vul per stuk aan wat nog ontbreekt.` },
+    );
+    await laad();
+  };
+}
+
+function fout(e: unknown) {
+  meld({ soort: "fout", tekst: (e as Error).message });
+}
+
+start();

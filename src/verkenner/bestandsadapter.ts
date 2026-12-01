@@ -1,0 +1,222 @@
+import {
+  LEES,
+  type Adapter,
+  type Afdruk,
+  type Documenteigenschappen,
+  type Informatieobject,
+  type Inhoud,
+  type Melding,
+  type Standaardeigenschap,
+  type Vermogen,
+  type Werkomgeving,
+} from "@digitaalgemeengoed/oa-contract";
+
+/**
+ * De verkenner op de eigen computer (Nemo), via de brug van oa-verkenner.
+ * Eén adapter per bestand: de assistent werkt hier niet op een open document
+ * maar op een bestand dat de medewerker in de verkenner koos. Zie
+ * verkenner-linux/oa_verkenner/brug.py.
+ *
+ * Wat kan: de tekst lezen (voor suggesties), het bestand zelf vastleggen,
+ * de identificatie (afdruk) en de documenteigenschappen in het bestand
+ * schrijven (docx, odt …; bij andere bestanden de afdruk als kenmerk van het
+ * bestandssysteem). Wat niet kan: de inhoud wijzigen; daarvoor is er de
+ * editor.
+ */
+
+export interface BestandInfo {
+  id: string;
+  naam: string;
+  map: string;
+  soort: "ooxml" | "odf" | "tekst" | "pdf" | "overig";
+  formaat: string;
+  grootte: number;
+  gewijzigd: number;
+  schrijfbaar: boolean;
+  kanAfdruk: boolean;
+  kenmerken: Kenmerken;
+}
+
+/** Wat de verkenner bij het bestand toont (emblemen, kolommen); zie bestanden.py. */
+export interface Kenmerken {
+  identificatie?: string;
+  objecttype?: string;
+  versie?: number;
+  status?: string;
+  classificatie?: string;
+  bewarenTot?: string;
+  vergrendeld?: boolean;
+  geanonimiseerd?: boolean;
+  persoonlijk?: boolean;
+  bijgewerkt?: string;
+}
+
+export interface BrugStatus {
+  versie: string;
+  os: string;
+  programma: string;
+  module: string | null;
+  bestanden: BestandInfo[];
+}
+
+// ---------------------------------------------------------------------------
+// Het berichtkanaal van de webweergave (zoals in de zijbalk van LibreOffice)
+// ---------------------------------------------------------------------------
+
+interface Kanaal {
+  postMessage(bericht: unknown): void;
+}
+type Wachtend = { klaar: (w: unknown) => void; fout: (e: Error) => void };
+const wachtend = new Map<number, Wachtend>();
+let volgnummer = 0;
+
+export function kanaal(): Kanaal | null {
+  const w = globalThis as unknown as { webkit?: { messageHandlers?: { oaBrug?: Kanaal } } };
+  return w.webkit?.messageHandlers?.oaBrug ?? null;
+}
+
+export class Brug {
+  constructor(private readonly sleutel: string) {}
+
+  vraag<T>(methode: string, pad: string, lichaam?: unknown): Promise<T> {
+    const k = kanaal();
+    if (!k) return Promise.reject(new Error("Deze pagina werkt alleen in het assistentvenster van de verkenner (oa-verkenner)."));
+    const g = globalThis as unknown as { __oaBrugAntwoord?: (id: number, a: { status: number; lichaam: { melding?: string } }) => void };
+    g.__oaBrugAntwoord ??= (id, a) => {
+      const w = wachtend.get(id);
+      if (!w) return;
+      wachtend.delete(id);
+      if (a.status >= 200 && a.status < 300) w.klaar(a.lichaam);
+      else w.fout(new Error(a.lichaam?.melding ?? `De verkenner gaf fout ${a.status}`));
+    };
+    const id = ++volgnummer;
+    return new Promise<T>((klaar, fout) => {
+      const tijd = setTimeout(() => {
+        wachtend.delete(id);
+        fout(new Error("De assistent op deze computer antwoordt niet. Sluit het venster en kies opnieuw Office Assistent in de verkenner."));
+      }, 120_000);
+      wachtend.set(id, {
+        klaar: (w) => (clearTimeout(tijd), klaar(w as T)),
+        fout: (e) => (clearTimeout(tijd), fout(e)),
+      });
+      k.postMessage({ id, sleutel: this.sleutel, methode, pad, lichaam: lichaam ?? null });
+    });
+  }
+
+  status(): Promise<BrugStatus> {
+    return this.vraag<BrugStatus>("GET", "/status");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// De adapter
+// ---------------------------------------------------------------------------
+
+const KANTOOR = new Set(["ooxml", "odf"]);
+
+export class BestandAdapter implements Adapter {
+  constructor(
+    private readonly brug: Brug,
+    readonly bestand: BestandInfo,
+    private readonly omgeving: { programma: string; os: string },
+    private readonly melden: (m: Melding) => void,
+    /** Na elke schrijfactie: de verkenner toont de nieuwe kenmerken. */
+    private readonly gewijzigd: () => void = () => undefined,
+  ) {}
+
+  private get pad() {
+    return `/bestand/${encodeURIComponent(this.bestand.id)}`;
+  }
+
+  werkomgeving(): Werkomgeving {
+    const v: Vermogen[] = ["inhoud-opleveren", "tonen", "bestand-opleveren"];
+    if (this.bestand.kanAfdruk) v.push("afdruk-schrijven");
+    if (KANTOOR.has(this.bestand.soort)) {
+      v.push("eigenschappen-lezen");
+      if (this.bestand.schrijfbaar) v.push("eigenschap-schrijven", "standaardeigenschap-schrijven");
+    }
+    return { id: "verkenner-nemo", naam: "Nemo (verkenner)", vermogens: v, versie: this.omgeving.programma, platform: this.omgeving.os };
+  }
+
+  async leverInhoud(): Promise<Inhoud> {
+    const { html } = await this.brug.vraag<{ html: string }>("GET", `${this.pad}/inhoud`);
+    return { formaat: "html", mediaType: "text/html", codering: "tekst", data: html };
+  }
+
+  async vervangInhoud(): Promise<void> {
+    throw new Error("In de verkenner wijzigt de assistent de inhoud niet. Open het bestand in de editor.");
+  }
+
+  toon(melding: Melding): void {
+    this.melden(melding);
+  }
+
+  async leverBestand(): Promise<Inhoud> {
+    const b = await this.brug.vraag<{ formaat: string; mediaType: string; data: string }>("GET", `${this.pad}/data`);
+    return { formaat: b.formaat as Inhoud["formaat"], mediaType: b.mediaType, codering: "base64", data: b.data };
+  }
+
+  async leesAfdruk(): Promise<Afdruk | null> {
+    return (await this.brug.vraag<{ afdruk: Afdruk | null }>("GET", `${this.pad}/afdruk`)).afdruk;
+  }
+
+  async schrijfAfdruk(afdruk: Afdruk): Promise<void> {
+    await this.brug.vraag("PUT", `${this.pad}/afdruk`, { afdruk });
+    this.gewijzigd();
+  }
+
+  async leesEigenschappen(): Promise<Documenteigenschappen> {
+    return this.brug.vraag<Documenteigenschappen>("GET", `${this.pad}/eigenschappen`);
+  }
+
+  async schrijfStandaardeigenschap(naam: Standaardeigenschap, waarde: string): Promise<void> {
+    await this.brug.vraag("PUT", `${this.pad}/eigenschap`, { naam, waarde, standaard: true });
+    this.gewijzigd();
+  }
+
+  async schrijfDocumenteigenschap(naam: string, waarde: string): Promise<void> {
+    await this.brug.vraag("PUT", `${this.pad}/eigenschap`, { naam, waarde });
+    this.gewijzigd();
+  }
+
+  /** De map in de verkenner, met dit bestand geselecteerd. */
+  async tonenInVerkenner(): Promise<void> {
+    await this.brug.vraag("POST", `${this.pad}/tonen`);
+  }
+
+  /** Het bestand openen in het programma dat erbij hoort (de editor). */
+  async openen(): Promise<void> {
+    await this.brug.vraag("POST", `${this.pad}/openen`);
+  }
+
+  /** Wat het platform over het stuk weet, naar de verkenner (emblemen en kolommen). */
+  async zetKenmerken(k: Kenmerken): Promise<Kenmerken> {
+    return (await this.brug.vraag<{ kenmerken: Kenmerken }>("PUT", `${this.pad}/kenmerken`, k)).kenmerken;
+  }
+}
+
+/** De kenmerken van een stuk in het platform, voor de verkenner. */
+export function kenmerkenVan(o: Informatieobject, nu = new Date()): Kenmerken {
+  const laatste = o.versies.at(-1);
+  const b = o.bewaren;
+  return {
+    identificatie: o.identificatie,
+    objecttype: o.objecttype.naam,
+    versie: laatste?.nummer,
+    status: o.status ?? undefined,
+    classificatie: b ? `${b.resultaat} ${b.klasse}`.trim() : (o.classificatie?.resultaat ?? undefined),
+    bewarenTot: b ? (b.waardering === "blijvend-bewaren" ? "blijvend" : (b.archiefactiedatum ?? b.bewaartermijn)) : undefined,
+    vergrendeld: !!o.vergrendeld,
+    geanonimiseerd: laatste?.soort === "anonimisering",
+    persoonlijk: o.aard === "persoonlijk",
+    bijgewerkt: nu.toISOString(),
+  };
+}
+
+/** Het object in het platform, met het cookie van de webweergave. */
+export async function leesObject(identificatie: string): Promise<Informatieobject | null> {
+  const r = await fetch(LEES.object(identificatie), { credentials: "same-origin", headers: { "x-oa-verzoek": "1" } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`Het platform gaf fout ${r.status}`);
+  return (await r.json()) as Informatieobject;
+}

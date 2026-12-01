@@ -1,0 +1,254 @@
+# -*- coding: utf-8 -*-
+"""De Office Assistent in Nemo (nemo-python).
+
+- Rechtermuismenu: Office Assistent → Assistent openen, Metadateren,
+  Classificeren; op de achtergrond van een map: de assistent voor de map.
+- Tabblad *Office Assistent* in Eigenschappen: wat het platform over het
+  bestand weet, met knoppen naar de assistent.
+- Emblemen en kolommen: in het platform, vergrendeld, geanonimiseerd;
+  objecttype, status, classificatie, bewaren tot.
+- Een balk boven de bestandslijst: hoeveel bestanden van de map in het
+  platform staan.
+
+Alles hier leest alleen het bestand en zijn kenmerken (attributen user.oa.*),
+zonder netwerk: Nemo blijft snel, ook zonder verbinding. Wat het platform
+weet, schrijft het assistentvenster (oa-verkenner) bij het bestand.
+"""
+
+import os
+import subprocess
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Nemo", "3.0")
+from gi.repository import GLib, GObject, Gtk, Nemo  # noqa: E402
+
+# installeer.sh vult @LIB@ en @BIN@ in; zo niet, dan de standaardplaatsen.
+LIB = os.environ.get("OA_VERKENNER_LIB") or ("@LIB@" if not "@LIB@".startswith("@") else os.path.join(os.path.expanduser("~"), ".local", "share", "oa-verkenner"))
+if LIB not in sys.path:
+    sys.path.insert(0, LIB)
+
+from oa_verkenner import bestanden as b  # noqa: E402
+
+PROGRAMMA = os.environ.get("OA_VERKENNER_PROGRAMMA") or ("@BIN@/oa-verkenner" if not "@BIN@".startswith("@") else os.path.join(os.path.expanduser("~"), ".local", "bin", "oa-verkenner"))
+EMBLEEM = {"platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk"}
+
+
+def _pad(bestand):
+    """Het lokale pad, of None (niet lokaal, of een map)."""
+    if bestand.get_uri_scheme() != "file":
+        return None
+    loc = bestand.get_location()
+    return loc.get_path() if loc else None
+
+
+def _relevant(pad):
+    return pad and os.path.isfile(pad) and b.soort(pad) != "overig"
+
+
+def start(paden, module=None):
+    opdracht = [PROGRAMMA] + (["--module", module] if module else []) + list(paden)
+    try:
+        subprocess.Popen(opdracht, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        d = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE, text="Office Assistent")
+        d.format_secondary_text("Het assistentvenster kon niet worden gestart (%s). Installeer de verkenner opnieuw." % e.strerror)
+        d.run()
+        d.destroy()
+
+
+def _datum(w):
+    if not w:
+        return ""
+    if w == "blijvend":
+        return "blijvend bewaren"
+    if len(w) >= 10 and w[4] == "-":
+        return "%s-%s-%s" % (w[8:10], w[5:7], w[0:4])
+    return w
+
+
+class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nemo.ColumnProvider, Nemo.PropertyPageProvider, Nemo.LocationWidgetProvider, Nemo.NameAndDescProvider):
+    def __init__(self):
+        super().__init__()
+
+    # -- Nemo → Bewerken → Plugins -------------------------------------------
+
+    def get_name_and_desc(self):
+        return ["Office Assistent:::Metadateren, classificeren en vastleggen in het platform, vanuit de verkenner"]
+
+    # -- Rechtermuismenu -----------------------------------------------------
+
+    def get_file_items(self, _window, files):
+        paden = [p for p in (_pad(f) for f in files) if p]
+        if not paden or not any(_relevant(p) or os.path.isdir(p) for p in paden):
+            return []
+        hoofd = Nemo.MenuItem(name="OfficeAssistent::Menu", label="Office Assistent", tip="De Office Assistent bij deze bestanden", icon="oa-verkenner")
+        sub = Nemo.Menu()
+        hoofd.set_submenu(sub)
+        for naam, label, module, tip in (
+            ("Openen", "Assistent openen", None, "Overzicht: in het platform, versie, status"),
+            ("Metadateren", "Metadateren", "meta", "Kenmerken van het stuk invullen"),
+            ("Classificeren", "Classificeren", "clas", "Selectielijst en bewaartermijn"),
+        ):
+            item = Nemo.MenuItem(name="OfficeAssistent::%s" % naam, label=label, tip=tip, icon="")
+            item.connect("activate", lambda _i, m=module: start(paden, m))
+            sub.append_item(item)
+        return [hoofd]
+
+    def get_background_items(self, _window, map_):
+        pad = _pad(map_)
+        if not pad or not os.path.isdir(pad):
+            return []
+        item = Nemo.MenuItem(name="OfficeAssistent::Map", label="Office Assistent voor deze map", tip="De assistent met de documenten in deze map", icon="oa-verkenner")
+        item.connect("activate", lambda _i: start([pad]))
+        return [item]
+
+    # -- Emblemen en kolommen ------------------------------------------------
+
+    def get_columns(self):
+        return (
+            Nemo.Column(name="OfficeAssistent::objecttype", attribute="oa_objecttype", label="Objecttype", description="Het objecttype in het platform van de Office Assistent"),
+            Nemo.Column(name="OfficeAssistent::status", attribute="oa_status", label="Status (OA)", description="De status van het stuk in het platform"),
+            Nemo.Column(name="OfficeAssistent::classificatie", attribute="oa_classificatie", label="Classificatie", description="Resultaat uit de selectielijst"),
+            Nemo.Column(name="OfficeAssistent::bewaren", attribute="oa_bewaren", label="Bewaren tot", description="Archiefactiedatum, of blijvend bewaren"),
+        )
+
+    def update_file_info(self, bestand):
+        pad = _pad(bestand)
+        k = {}
+        if _relevant(pad):
+            try:
+                k = b.lees_kenmerken(pad)
+            except Exception:  # noqa: BLE001 — een kapot bestand mag Nemo niet hinderen
+                k = {}
+        if k.get("identificatie"):
+            bestand.add_emblem(EMBLEEM["platform"])
+            for soort in ("vergrendeld", "geanonimiseerd", "persoonlijk"):
+                if k.get(soort):
+                    bestand.add_emblem(EMBLEEM[soort])
+        bestand.add_string_attribute("oa_objecttype", k.get("objecttype") or "")
+        bestand.add_string_attribute("oa_status", k.get("status") or ("in het platform" if k.get("identificatie") else ""))
+        bestand.add_string_attribute("oa_classificatie", k.get("classificatie") or "")
+        bestand.add_string_attribute("oa_bewaren", _datum(k.get("bewarenTot")))
+        return Nemo.OperationResult.COMPLETE
+
+    # -- Tabblad in Eigenschappen --------------------------------------------
+
+    def get_property_pages(self, files):
+        if len(files) != 1:
+            return []
+        pad = _pad(files[0])
+        if not _relevant(pad):
+            return []
+        label = Gtk.Label(label="Office Assistent")
+        label.show()
+        return [Nemo.PropertyPage(name="OfficeAssistent::Eigenschappen", label=label, page=self._tabblad(pad))]
+
+    def _tabblad(self, pad):
+        vak = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+        try:
+            k = b.lees_kenmerken(pad)
+            st = b.lees_standaard(pad) if b.kantoor(pad) else {}
+        except Exception as e:  # noqa: BLE001
+            k, st = {}, {}
+            vak.pack_start(Gtk.Label(label="Dit bestand kan de assistent niet lezen: %s" % e, xalign=0, wrap=True), False, False, 0)
+        kop = Gtk.Label(xalign=0, wrap=True)
+        if k.get("identificatie"):
+            kop.set_markup("<b>In het platform van de Office Assistent</b>")
+        else:
+            kop.set_markup("<b>Nog niet in het platform</b>\nKies <i>Assistent openen</i> om het bestand vast te leggen, te metadateren en te classificeren.")
+        vak.pack_start(kop, False, False, 0)
+        rooster = Gtk.Grid(column_spacing=16, row_spacing=6)
+        rijen = [
+            ("Titel", st.get("titel")),
+            ("Objecttype", k.get("objecttype")),
+            ("Versie", str(k["versie"]) if k.get("versie") else None),
+            ("Status", k.get("status")),
+            ("Classificatie", k.get("classificatie")),
+            ("Bewaren tot", _datum(k.get("bewarenTot"))),
+            ("Vergrendeld", "ja: wijzigen alleen via een voorstel" if k.get("vergrendeld") else None),
+            ("Geanonimiseerd", "ja, de nieuwste versie" if k.get("geanonimiseerd") else None),
+            ("Aard", "persoonlijk (buiten het archief)" if k.get("persoonlijk") else None),
+            ("Identificatie", k.get("identificatie")),
+        ]
+        r = 0
+        for naam, waarde in rijen:
+            if not waarde:
+                continue
+            l = Gtk.Label(label=naam, xalign=1)
+            l.get_style_context().add_class("dim-label")
+            w = Gtk.Label(label=waarde, xalign=0, selectable=True, wrap=True)
+            rooster.attach(l, 0, r, 1, 1)
+            rooster.attach(w, 1, r, 1, 1)
+            r += 1
+        if r:
+            vak.pack_start(rooster, False, False, 0)
+        if k.get("bijgewerkt"):
+            vak.pack_start(Gtk.Label(label="Bijgewerkt door de assistent op %s." % _datum(k["bijgewerkt"][:10]), xalign=0), False, False, 0)
+        knoppen = Gtk.Box(spacing=6)
+        for label, module in (("Assistent openen", None), ("Metadateren", "meta"), ("Classificeren", "clas")):
+            knop = Gtk.Button(label=label)
+            knop.connect("clicked", lambda _k, m=module: start([pad], m))
+            knoppen.pack_start(knop, False, False, 0)
+        vak.pack_start(knoppen, False, False, 6)
+        vak.show_all()
+        return vak
+
+    # -- Balk boven de bestandslijst -----------------------------------------
+
+    def get_widget(self, uri, _window):
+        if not uri.startswith("file://"):
+            return None
+        from gi.repository import Gio
+
+        pad = Gio.File.new_for_uri(uri).get_path()
+        if not pad or not os.path.isdir(pad):
+            return None
+        balk = Gtk.Box(spacing=8, margin_start=10, margin_end=10, margin_top=4, margin_bottom=4)
+        balk.set_name("oa-balk")
+        icoon = Gtk.Image.new_from_icon_name("oa-verkenner", Gtk.IconSize.MENU)
+        tekst = Gtk.Label(label="Office Assistent", xalign=0)
+        knop = Gtk.Button(label="Assistent voor deze map")
+        knop.set_relief(Gtk.ReliefStyle.NONE)
+        knop.connect("clicked", lambda _k: start([pad]))
+        balk.pack_start(icoon, False, False, 0)
+        balk.pack_start(tekst, True, True, 0)
+        balk.pack_end(knop, False, False, 0)
+
+        def tel():
+            # Buiten de hoofdthread: een grote map tellen mag Nemo niet ophouden.
+            totaal = vast = 0
+            try:
+                for naam in os.listdir(pad):
+                    q = os.path.join(pad, naam)
+                    if naam.startswith(".") or not _relevant(q):
+                        continue
+                    totaal += 1
+                    try:
+                        if b.lees_kenmerken(q).get("identificatie"):
+                            vast += 1
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if totaal >= 2000:
+                        break
+            except OSError:
+                pass
+            GLib.idle_add(toon, totaal, vast)
+
+        def toon(totaal, vast):
+            if not totaal:
+                balk.hide()
+                return False
+            if vast == totaal:
+                tekst.set_text("Office Assistent · alle %d documenten in deze map staan in het platform" % totaal)
+            else:
+                tekst.set_text("Office Assistent · %d van %d documenten in deze map staan in het platform" % (vast, totaal))
+            balk.show_all()
+            return False
+
+        threading.Thread(target=tel, name="oa-balk", daemon=True).start()
+        balk.set_no_show_all(False)
+        return balk

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Office Assistent in de verkenner</title>
+  </head>
+  <body>
+    <div class="vk">
+      <p id="status" class="vk-status" role="status"></p>
+      <section id="uitleg" class="vk-uitleg" hidden>
+        <h1>De assistent in de verkenner</h1>
+        <p>Deze pagina werkt in het assistentvenster dat de verkenner op je eigen computer opent (Nemo op Linux).</p>
+        <ol>
+          <li>Download de verkenner-uitbreiding: <a href="/verkenner/oa-verkenner.zip" download>oa-verkenner.zip</a>.</li>
+          <li>Pak het bestand uit en start in die map <code>./installeer.sh</code>.</li>
+          <li>Klik in Nemo met de rechtermuisknop op een bestand en kies <strong>Office Assistent</strong>.</li>
+        </ol>
+      </section>
+      <section id="selectie" class="vk-selectie" hidden aria-label="Gekozen bestanden"></section>
+      <main id="paneel" class="vk-paneel">
+        <div class="oa-laden oa-laden-vast" role="status" aria-live="polite">
+          <style>
+            .oa-laden-vast { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 12px; text-align: center; font: 15px/1.4 system-ui, sans-serif; color: #1d1d1b; }
+            section:not([hidden]).vk-uitleg ~ * .oa-laden-vast { display: none; }
+            .oa-laden-vast .c { width: 36px; height: 36px; border-radius: 50%; border: 3px solid rgba(26, 94, 168, 0.2); border-top-color: #1a5ea8; animation: oa-laden-draai 0.9s linear infinite; }
+            .oa-laden-vast p { margin: 0; }
+            .oa-laden-vast .t { font-weight: 600; }
+            @keyframes oa-laden-draai { to { transform: rotate(360deg); } }
+            @media (prefers-reduced-motion: reduce) { .oa-laden-vast .c { animation-duration: 4s; } }
+          </style>
+          <div class="c" aria-hidden="true"></div>
+          <p class="t">De Assistent wordt geladen…</p>
+        </div>
+      </main>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
