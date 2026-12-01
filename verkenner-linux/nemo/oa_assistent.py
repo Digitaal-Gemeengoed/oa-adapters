@@ -39,7 +39,44 @@ from oa_verkenner import bestanden as b  # noqa: E402
 from oa_verkenner import instellingen  # noqa: E402
 
 PROGRAMMA = os.environ.get("OA_VERKENNER_PROGRAMMA") or ("@BIN@/oa-verkenner" if not "@BIN@".startswith("@") else os.path.join(os.path.expanduser("~"), ".local", "bin", "oa-verkenner"))
-EMBLEEM = {"platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk", "vernietigd": "emblem-oa-vernietigd"}
+EMBLEEM = {
+    "platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk",
+    "vernietigd": "emblem-oa-vernietigd",
+    # Zoals in de demo.
+    "legalHold": "emblem-oa-legalhold", "bewaartermijn": "emblem-oa-bewaartermijn", "onvolledig": "emblem-oa-metadateren", "vertrouwelijk": "emblem-oa-vertrouwelijk",
+    "voorstellen": "emblem-oa-actie", "ingebruik": "emblem-oa-ingebruik",
+}
+
+
+def _status(k):
+    """De kolom Status: de status van het object als het die heeft (in bewerking, definitief, lopend, afgesloten …), anders wat het is."""
+    if k.get("vernietigd"):
+        return k["vernietigd"]
+    if not k.get("identificatie"):
+        return ""
+    if k.get("status"):
+        return k["status"]
+    if k.get("persoonlijk"):
+        return "persoonlijk"
+    if k.get("onvolledig"):
+        return "nog metadateren"
+    return "zakelijk"
+
+
+def _lock(k, wie):
+    """De kolom Lock: wat het object nu vastzet. In gebruik (een kantoorprogramma heeft het open), vergrendeld (de status), legal hold, en de bewaartermijn (Object Lock)."""
+    delen = []
+    if wie:
+        delen.append("in gebruik door %s" % wie)
+    if k.get("vernietigd"):
+        return " · ".join(delen)
+    if k.get("vergrendeld"):
+        delen.append("vergrendeld" + (" (%s)" % k["status"] if k.get("status") else ""))
+    if k.get("legalHold"):
+        delen.append("legal hold")
+    if k.get("bewaartermijn"):
+        delen.append("bewaartermijn")
+    return " · ".join(delen)
 
 
 def _pad(bestand):
@@ -154,9 +191,12 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
     def get_columns(self):
         return (
             Nemo.Column(name="OfficeAssistent::objecttype", attribute="oa_objecttype", label="Objecttype", description="Het objecttype in het platform van de Office Assistent"),
-            Nemo.Column(name="OfficeAssistent::status", attribute="oa_status", label="Status (OA)", description="De status van het stuk in het platform"),
+            Nemo.Column(name="OfficeAssistent::status", attribute="oa_status", label="Status (OA)", description="De status van het object in het platform: in bewerking, definitief, lopend, afgesloten … (of zakelijk, persoonlijk, nog metadateren)"),
+            Nemo.Column(name="OfficeAssistent::lock", attribute="oa_lock", label="Lock", description="Wat het object vastzet: in gebruik, vergrendeld, legal hold, bewaartermijn"),
             Nemo.Column(name="OfficeAssistent::classificatie", attribute="oa_classificatie", label="Classificatie", description="Resultaat uit de selectielijst"),
-            Nemo.Column(name="OfficeAssistent::bewaren", attribute="oa_bewaren", label="Bewaren tot", description="Archiefactiedatum, of blijvend bewaren"),
+            Nemo.Column(name="OfficeAssistent::bewaren", attribute="oa_bewaren", label="Bewaring", description="Archiefactiedatum, blijvend bewaren, of de termijn als die nog niet is ingegaan"),
+            Nemo.Column(name="OfficeAssistent::kenmerk", attribute="oa_kenmerk", label="Kenmerk", description="Zaaknummer of dossierkenmerk"),
+            Nemo.Column(name="OfficeAssistent::door", attribute="oa_door", label="Gewijzigd door (OA)", description="Wie het laatst iets vastlegde in het platform"),
         )
 
     def update_file_info(self, bestand):
@@ -182,19 +222,31 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
                 k = b.lees_kenmerken(pad, met_afdruk=not afstand)
             except Exception:  # noqa: BLE001
                 k = {}
+        # Open in een kantoorprogramma (een vergrendelbestand ernaast)? Ook voor bestanden die nog niet in het platform staan.
+        wie = None
+        if pad and not bestand.is_directory():
+            try:
+                wie = b.in_gebruik(pad)
+            except Exception:  # noqa: BLE001
+                wie = None
+        if wie:
+            bestand.add_emblem(EMBLEEM["ingebruik"])
         if k.get("vernietigd"):
             # In het platform vernietigd of overgebracht: deze kopie hoort er niet meer.
             bestand.add_emblem(EMBLEEM["vernietigd"])
         elif k.get("identificatie"):
-            bestand.add_emblem(EMBLEEM["platform"])
-            for soort in ("vergrendeld", "geanonimiseerd", "persoonlijk"):
+            # Nemo toont maar een paar emblemen: het belangrijkste eerst.
+            for soort in ("legalHold", "voorstellen", "vergrendeld", "onvolledig", "vertrouwelijk", "bewaartermijn", "persoonlijk", "geanonimiseerd"):
                 if k.get(soort):
                     bestand.add_emblem(EMBLEEM[soort])
+            bestand.add_emblem(EMBLEEM["platform"])
         bestand.add_string_attribute("oa_objecttype", k.get("objecttype") or "")
-        status = k.get("vernietigd") or k.get("status") or ("in het platform" if k.get("identificatie") else "")
-        bestand.add_string_attribute("oa_status", status)
+        bestand.add_string_attribute("oa_status", _status(k))
+        bestand.add_string_attribute("oa_lock", _lock(k, wie))
         bestand.add_string_attribute("oa_classificatie", k.get("classificatie") or "")
         bestand.add_string_attribute("oa_bewaren", _datum(k.get("bewarenTot")))
+        bestand.add_string_attribute("oa_kenmerk", k.get("kenmerk") or "")
+        bestand.add_string_attribute("oa_door", k.get("gewijzigdDoor") or "")
         return Nemo.OperationResult.COMPLETE
 
     # -- Tabblad in Eigenschappen --------------------------------------------
@@ -228,9 +280,12 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
             ("Titel", st.get("titel")),
             ("Objecttype", k.get("objecttype")),
             ("Versie", str(k["versie"]) if k.get("versie") else None),
-            ("Status", k.get("status")),
+            ("Status", _status(k) or None),
+            ("Lock", _lock(k, b.in_gebruik(pad)) or None),
             ("Classificatie", k.get("classificatie")),
-            ("Bewaren tot", _datum(k.get("bewarenTot"))),
+            ("Bewaring", _datum(k.get("bewarenTot"))),
+            ("Kenmerk", k.get("kenmerk")),
+            ("Gewijzigd door", k.get("gewijzigdDoor")),
             ("Vergrendeld", "ja: wijzigen alleen via een voorstel" if k.get("vergrendeld") else None),
             ("Geanonimiseerd", "ja, de nieuwste versie" if k.get("geanonimiseerd") else None),
             ("Aard", "persoonlijk (buiten het archief)" if k.get("persoonlijk") else None),

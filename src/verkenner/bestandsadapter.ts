@@ -56,7 +56,24 @@ export interface Kenmerken {
   /** In het platform vernietigd of overgebracht: deze kopie hoort er niet meer. */
   vernietigd?: "vernietigd" | "overgebracht";
   bijgewerkt?: string;
+  /** Zoals in de demo: legal hold (ook van de aggregatie), onder bewaartermijn, nog metadateren, vertrouwelijk, een wijzigingsvoorstel dat wacht. */
+  legalHold?: boolean;
+  bewaartermijn?: boolean;
+  onvolledig?: boolean;
+  vertrouwelijk?: boolean;
+  voorstellen?: number;
+  /** Zaaknummer of dossierkenmerk. */
+  kenmerk?: string;
+  /** Wie het laatst iets vastlegde in het platform. */
+  gewijzigdDoor?: string;
+  /** Bij een map: map, dossier of zaak, en de soort dossier (voor het pictogram). */
+  aggregatie?: string;
+  soort?: string;
 }
+
+/** Waarden van vertrouwelijkheid die we als vertrouwelijk tonen (eenvoudige lijst en RGBZ). */
+const VERTROUWELIJK = new Set(["vertrouwelijk", "zaakvertrouwelijk", "confidentieel", "geheim", "zeer geheim"]);
+const tekst = (w: unknown): string | undefined => (typeof w === "string" && w.trim() ? w.trim() : undefined);
 
 export interface BrugStatus {
   versie: string;
@@ -238,18 +255,30 @@ export class BestandAdapter implements Adapter {
 export function kenmerkenVan(o: Informatieobject, nu = new Date()): Kenmerken {
   const laatste = o.versies.at(-1);
   const b = o.bewaren;
+  const m = (o.metadata ?? {}) as Record<string, unknown>;
   return {
     identificatie: o.identificatie,
     objecttype: o.objecttype.naam,
     versie: laatste?.nummer,
     status: o.status ?? undefined,
-    classificatie: b ? `${b.resultaat} ${b.klasse}`.trim() : (o.classificatie?.resultaat ?? undefined),
+    // Kort, zoals in de demo: het nummer en de naam van het resultaat ("11.1.6 Verleend"), niet de hele omschrijving.
+    classificatie: b ? `${b.resultaat} ${b.klasse.split(" · ")[0]}`.trim() : (o.classificatie?.resultaat ?? undefined),
     bewarenTot: b ? (b.waardering === "blijvend-bewaren" ? "blijvend" : (b.archiefactiedatum ?? termijn(b.bewaartermijn))) : undefined,
     vergrendeld: !!o.vergrendeld,
     geanonimiseerd: laatste?.soort === "anonimisering",
     persoonlijk: o.aard === "persoonlijk",
     ...(o.vernietigd ? { vernietigd: o.vernietigd.soort === "overbrenging" ? ("overgebracht" as const) : ("vernietigd" as const) } : {}),
     bijgewerkt: nu.toISOString(),
+    legalHold: !!o.legalHold,
+    // Onder bewaartermijn: zakelijk en geclassificeerd (de opslag houdt het vast, Object Lock), behalve na vernietigen.
+    bewaartermijn: !o.vernietigd && o.aard !== "persoonlijk" && !!b,
+    onvolledig: !o.vernietigd && o.aard !== "persoonlijk" && (o as { volledigheid?: { volledig: boolean } }).volledigheid?.volledig === false,
+    vertrouwelijk: VERTROUWELIJK.has(String(m.vertrouwelijkheid ?? m.vertrouwelijkheidaanduiding ?? m.beperkingGebruik ?? "").toLowerCase()),
+    voorstellen: o.voorstellen ?? 0,
+    kenmerk: tekst(m.zaaknummer) ?? tekst(m.kenmerk) ?? tekst(m.zaak) ?? tekst(m.zaakidentificatie) ?? tekst(m.dossier),
+    gewijzigdDoor: o.laatsteWijziging?.door ?? undefined,
+    aggregatie: o.aggregatie ?? undefined,
+    soort: o.aggregatie === "dossier" ? tekst(m.soort) : undefined,
   };
 }
 

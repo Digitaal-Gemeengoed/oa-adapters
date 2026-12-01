@@ -67,6 +67,9 @@ class Brug:
                         q = os.path.join(p, naam)
                         if not naam.startswith(".") and os.path.isfile(q) and b.soort(q) != "overig":
                             lijst.append(q)
+                        elif not naam.startswith(".") and os.path.isdir(q) and b.lees_mapafdruk(q):
+                            # Een submap die in het platform een map, dossier of zaak is: ook in de lijst (dan houdt de assistent haar kenmerken en pictogram bij).
+                            lijst.append(q)
                 except OSError:
                     pass
             elif os.path.isfile(p):

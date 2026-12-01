@@ -892,7 +892,11 @@ def kan_afdruk(pad):
 # ---------------------------------------------------------------------------
 
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oa-verkenner", "kenmerken.json")
-VELDEN = ("identificatie", "objecttype", "versie", "status", "classificatie", "bewarenTot", "vergrendeld", "geanonimiseerd", "persoonlijk", "vernietigd", "bijgewerkt")
+VELDEN = (
+    "identificatie", "objecttype", "versie", "status", "classificatie", "bewarenTot", "vergrendeld", "geanonimiseerd", "persoonlijk", "vernietigd", "bijgewerkt",
+    # Zoals in de demo: legal hold, onder bewaartermijn, nog metadateren, vertrouwelijk, een voorstel dat wacht; kenmerk, wie het laatst iets vastlegde; bij een map de soort.
+    "legalHold", "bewaartermijn", "onvolledig", "vertrouwelijk", "voorstellen", "kenmerk", "gewijzigdDoor", "aggregatie", "soort",
+)
 
 
 def _cache_lees():
@@ -918,6 +922,7 @@ def zet_kenmerken(pad, kenmerken):
         c = _cache_lees()
         c[os.path.abspath(pad)] = k
         _cache_schrijf(c)
+        zet_mappictogram(pad, k)
         return
     tekst = json.dumps(k, ensure_ascii=False, separators=(",", ":"))
     if not _xattr_zet(pad, XATTR_KENMERKEN, tekst):
@@ -1121,6 +1126,7 @@ def verwijder_mapafdruk(map_):
         os.unlink(os.path.join(map_, MAPAFDRUK))
     except FileNotFoundError:
         pass
+    zet_mappictogram(map_, {})
     c = _cache_lees()
     if c.pop(os.path.abspath(map_), None) is not None:
         _cache_schrijf(c)
@@ -1190,3 +1196,61 @@ def map_html(map_):
     """Voor de assistent (voorstellen bij classificeren): de naam van de map en wat erin staat."""
     namen = [x["naam"] for x in map_inhoud(map_, maximaal=200)]
     return "<h1>%s</h1>%s" % (html.escape(os.path.basename(map_)), "".join("<p>%s</p>" % html.escape(os.path.splitext(n)[0]) for n in namen))
+
+
+# ---------------------------------------------------------------------------
+# Pictogram van een map (zoals in de demo) en "in gebruik"
+# ---------------------------------------------------------------------------
+
+ICONEN = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "icons", "hicolor", "scalable", "places")
+
+
+def mappictogram(k):
+    """Welk pictogram bij de kenmerken van een map hoort: per soort dossier, of de zaak; None voor een gewone map."""
+    if not k.get("identificatie") or k.get("vernietigd"):
+        return None
+    if k.get("aggregatie") == "zaak":
+        return "zaak"
+    if k.get("aggregatie") == "dossier":
+        soort = (k.get("soort") or "").lower()
+        return soort if soort in ("projectdossier", "objectdossier", "personeelsdossier", "woo-dossier") else "dossier"
+    return None
+
+
+def zet_mappictogram(map_, k):
+    """Het eigen pictogram van de map in Nemo (gvfs-metadata, per gebruiker op deze computer). Lukt het niet, dan blijft het een gewone map."""
+    naam = mappictogram(k)
+    bestand = os.path.join(ICONEN, "oa-map-%s.svg" % naam) if naam else None
+    try:
+        if bestand and os.path.isfile(bestand):
+            subprocess.run(["gio", "set", map_, "metadata::custom-icon", "file://" + bestand], timeout=10, capture_output=True)
+        else:
+            subprocess.run(["gio", "set", "-t", "unset", map_, "metadata::custom-icon"], timeout=10, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def in_gebruik(pad):
+    """Is het bestand open in een kantoorprogramma? Dan staat er een vergrendelbestand naast:
+    LibreOffice .~lock.<naam>#, Microsoft Office ~$<naam>. Geeft de naam van wie het open heeft, "iemand", of None."""
+    if not kantoor(pad):
+        return None
+    map_, naam = os.path.split(pad)
+    lo = os.path.join(map_, ".~lock.%s#" % naam)
+    try:
+        with open(lo, encoding="utf-8", errors="replace") as f:
+            wie = f.read(400).split(",")[0].strip()
+        return wie or "iemand"
+    except OSError:
+        pass
+    # Word en Excel: de eerste twee tekens van een lange naam worden vervangen.
+    for ms in ("~$" + naam, "~$" + naam[2:]):
+        try:
+            with open(os.path.join(map_, ms), "rb") as f:
+                b = f.read(60)
+            n = b[0] if b else 0
+            wie = b[1:1 + n].decode("latin-1").strip() if 0 < n < 55 else ""
+            return wie or "iemand"
+        except OSError:
+            continue
+    return None

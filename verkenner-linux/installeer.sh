@@ -45,7 +45,7 @@ fi
 
 PY="${PY:-$(kies_python || true)}"
 [ -n "$PY" ] || { echo "  Geen Python met GTK en WebKitGTK gevonden, ook niet na installeren."; exit 1; }
-mkdir -p "$LIB" "$BIN" "$DATA/nemo-python/extensions" "$DATA/applications" "$DATA/icons/hicolor/scalable/emblems" "$DATA/icons/hicolor/scalable/apps"
+mkdir -p "$LIB" "$BIN" "$DATA/nemo-python/extensions" "$DATA/applications" "$DATA/icons/hicolor/scalable/emblems" "$DATA/icons/hicolor/scalable/apps" "$DATA/icons/hicolor/scalable/places"
 rm -rf "$LIB/oa_verkenner"
 cp -r "$HIER/oa_verkenner" "$LIB/"
 cp "$HIER/versie.txt" "$HIER/instellingen.json" "$LIB/" 2>/dev/null || cp "$HIER/versie.txt" "$LIB/"
@@ -66,7 +66,28 @@ ok "Uitbreiding voor Nemo"
 
 cp "$HIER"/iconen/emblem-oa-*.svg "$DATA/icons/hicolor/scalable/emblems/"
 cp "$HIER/iconen/oa-verkenner.svg" "$DATA/icons/hicolor/scalable/apps/"
+# Pictogrammen voor mappen die in het platform een dossier of zaak zijn (zoals in de demo).
+cp "$HIER"/iconen/oa-map-*.svg "$DATA/icons/hicolor/scalable/places/"
 gtk-update-icon-cache -f -t "$DATA/icons/hicolor" >/dev/null 2>&1 || true
+# De kolommen van de assistent zichtbaar in de lijstweergave van Nemo (wat je al zichtbaar had, blijft; volgorde en keuze kun je
+# daarna zelf aanpassen via Beeld → Zichtbare kolommen).
+if command -v gsettings >/dev/null 2>&1 && gsettings list-keys org.nemo.list-view 2>/dev/null | grep -qx default-visible-columns; then
+  NU=$(gsettings get org.nemo.list-view default-visible-columns 2>/dev/null)
+  NIEUW=$("$PY" -c 'import ast,sys
+nu = ast.literal_eval(sys.argv[1].replace("@as ", "")) if sys.argv[1].strip() else []
+for k in ("OfficeAssistent::status", "OfficeAssistent::lock", "OfficeAssistent::classificatie", "OfficeAssistent::bewaren"):
+    if k not in nu:
+        nu.append(k)
+print(str(nu))' "$NU" 2>/dev/null) && [ -n "$NIEUW" ] && gsettings set org.nemo.list-view default-visible-columns "$NIEUW" 2>/dev/null && ok "Kolommen Status, Lock, Classificatie en Bewaring in Nemo"
+  # En vooraan, na naam en grootte (anders zet Nemo ze achteraan).
+  NU=$(gsettings get org.nemo.list-view default-column-order 2>/dev/null)
+  NIEUW=$("$PY" -c 'import ast,sys
+nu = ast.literal_eval(sys.argv[1].replace("@as ", "")) if sys.argv[1].strip() else ["name", "size"]
+oa = ["OfficeAssistent::status", "OfficeAssistent::lock", "OfficeAssistent::classificatie", "OfficeAssistent::bewaren", "OfficeAssistent::objecttype", "OfficeAssistent::kenmerk", "OfficeAssistent::door"]
+nu = [k for k in nu if k not in oa]
+i = nu.index("size") + 1 if "size" in nu else min(1, len(nu))
+print(str(nu[:i] + oa + nu[i:]))' "$NU" 2>/dev/null) && [ -n "$NIEUW" ] && gsettings set org.nemo.list-view default-column-order "$NIEUW" 2>/dev/null
+fi
 cat > "$DATA/applications/oa-verkenner.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application

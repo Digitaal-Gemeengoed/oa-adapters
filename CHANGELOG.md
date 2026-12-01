@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.31.0 — 2026-12-01
+
+- **Verkenner 0.7.0: kolommen en pictogrammen zoals in de demo.** Nieuwe kolom **Lock**: wat het object vastzet (*in gebruik door …* als een kantoorprogramma het open heeft, *vergrendeld*, *legal hold*, *bewaartermijn*). Kolom **Status (OA)**: de status als het object die heeft (in bewerking, definitief, lopend, afgesloten), anders zakelijk, persoonlijk of nog metadateren. Verder **Kenmerk** (zaaknummer, dossierkenmerk) en **Gewijzigd door (OA)**; *Bewaren tot* heet nu **Bewaring**; de classificatie kort (*11.1.6 Verleend*).
+- Emblemen zoals in de demo: legal hold, onder bewaartermijn, nog metadateren, vertrouwelijk, wijzigingsvoorstel, in gebruik. Een map die een zaak of dossier is, krijgt het pictogram van de demo (zaak, projectdossier, objectdossier, personeelsdossier, Woo-dossier, dossier).
+- *In gebruik* komt uit het vergrendelbestand naast het document (LibreOffice `.~lock.<naam>#`, Word en Excel `~$<naam>`).
+- Bij een map staan geregistreerde submappen (map, dossier, zaak) ook in de lijst van het paneel, zodat hun kenmerken en pictogram bijblijven.
+- `installeer.sh` zet de kolommen Status, Lock, Classificatie en Bewaring aan in Nemo, vooraan na naam en grootte.
+- oa-contract 0.16.3.
+
 ## 0.30.1 — 2026-12-01
 
 - Verkenner: een handje boven de knoppen in de lijst; oa-paneel 0.24.5.

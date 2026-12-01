@@ -188,7 +188,12 @@ function toonSelectie() {
   const meer = stand.bestanden.length > 1;
   const mappen = stand.bestanden.filter((x) => x.soort === "map");
   const aantal = stand.bestanden.length - mappen.length;
-  const kopTekst = !meer ? b.naam : mappen.length === 1 && stand.bestanden[0]!.soort === "map" ? `${stand.bestanden[0]!.naam} · ${aantal} ${aantal === 1 ? "bestand" : "bestanden"}` : `${stand.bestanden.length} bestanden`;
+  const sub = mappen.length - 1;
+  const kopTekst = !meer
+    ? b.naam
+    : stand.bestanden[0]!.soort === "map"
+      ? `${stand.bestanden[0]!.naam} · ${aantal} ${aantal === 1 ? "bestand" : "bestanden"}${sub > 0 ? `, ${sub} ${sub === 1 ? "map" : "mappen"}` : ""}`
+      : `${stand.bestanden.length} bestanden`;
   const kop = el("div", { className: "vk-kop" }, el("h1", { title: `${b.map}/${b.naam}` }, kopTekst));
   sectie.append(kop);
   const acties = el("div", { className: "vk-acties" });
