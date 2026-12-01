@@ -60,14 +60,18 @@ async function start() {
   module = s.module;
   window.addEventListener("oa-verkenner-selectie", (e) => {
     const m = (e as CustomEvent<{ module?: string }>).detail?.module;
-    module = isModule(m) ? m : module;
-    gekozen = "";
-    void laad();
+    const nieuweModule = isModule(m) ? m : undefined;
+    if (nieuweModule) {
+      // Een keuze uit het menu (Metadateren, Classificeren): opnieuw beginnen bij die module.
+      module = nieuweModule;
+      gekozen = "";
+    }
+    void laad(Boolean(nieuweModule));
   });
   await laad();
 }
 
-async function laad() {
+async function laad(opnieuw = true) {
   try {
     stand = await brug.status();
   } catch (e) {
@@ -79,12 +83,17 @@ async function laad() {
     weg?.();
     weg = null;
     document.getElementById("selectie")!.hidden = true;
-    document.getElementById("paneel")!.innerHTML = '<p class="vk-uitleg">Geen bestanden gekozen die de assistent kan lezen. Kies in de verkenner een document (docx, odt, pdf, txt …) en dan <strong>Office Assistent</strong>.</p>';
+    document.getElementById("paneel")!.innerHTML = stand.ingebed
+      ? '<p class="vk-uitleg">Geen documenten die de assistent kan lezen. Kies links een document (docx, odt, pdf, txt …), of open een map met documenten.</p>'
+      : '<p class="vk-uitleg">Geen bestanden gekozen die de assistent kan lezen. Kies in de verkenner een document (docx, odt, pdf, txt …) en dan <strong>Office Assistent</strong>.</p>';
     return;
   }
+  // Blijft het gekozen bestand in de selectie (in Nemo: een bestand erbij, of niets meer geselecteerd),
+  // dan blijft het paneel staan zoals het was; alleen de lijst erboven wordt bijgewerkt.
+  const blijft = !opnieuw && weg !== null && stand.bestanden.some((b) => b.id === gekozen);
   if (!stand.bestanden.some((b) => b.id === gekozen)) gekozen = stand.bestanden[0]!.id;
   toonSelectie();
-  toonPaneel();
+  if (!blijft) toonPaneel();
   // Op de achtergrond: wat het platform weet, naar de verkenner (emblemen, kolommen).
   void bijwerken(stand.bestanden.filter((b) => b.kenmerken.identificatie));
 }
@@ -115,10 +124,9 @@ function toonSelectie() {
   sectie.append(kop);
   const acties = el("div", { className: "vk-acties" });
   const adapter = adapterVoor(b);
-  acties.append(
-    el("button", { type: "button", onclick: () => void adapter.tonenInVerkenner().catch(fout) }, "Toon in de verkenner"),
-    el("button", { type: "button", onclick: () => void adapter.openen().catch(fout) }, "Openen"),
-  );
+  // In Nemo zelf staat het bestand al in beeld; alleen in het eigen venster: terug naar de verkenner.
+  if (!stand.ingebed) acties.append(el("button", { type: "button", onclick: () => void adapter.tonenInVerkenner().catch(fout) }, "Toon in de verkenner"));
+  acties.append(el("button", { type: "button", onclick: () => void adapter.openen().catch(fout) }, "Openen"));
   const nieuw = stand.bestanden.filter((x) => !x.kenmerken.identificatie && x.kanAfdruk);
   if (meer && nieuw.length) {
     acties.append(el("button", { type: "button", className: "vol", onclick: () => toonBatch(nieuw) }, `Naar het platform (${nieuw.length})`));

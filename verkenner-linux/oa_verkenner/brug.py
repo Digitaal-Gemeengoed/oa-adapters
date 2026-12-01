@@ -42,7 +42,7 @@ def _verkenner():
 
 
 class Brug:
-    def __init__(self, bij_wijziging=None):
+    def __init__(self, bij_wijziging=None, ingebed=False):
         self.sleutel = secrets.token_urlsafe(32)
         self._bestanden = {}  # kenmerk → absoluut pad
         self._volgorde = []
@@ -51,6 +51,7 @@ class Brug:
         self.bij_wijziging = bij_wijziging
         self._os = _os()
         self._programma = None
+        self.ingebed = ingebed  # het paneel staat in de verkenner zelf
 
     # -- selectie ------------------------------------------------------------
 
@@ -135,6 +136,7 @@ class Brug:
                 "os": self._os,
                 "programma": self._programma,
                 "module": self.module,
+                "ingebed": self.ingebed,
                 "bestanden": [self.beschrijving(k, p) for k, p in lijst],
             }
         if len(delen) >= 2 and delen[0] == "bestand":

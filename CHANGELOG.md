@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.26.0 — 2026-12-01
+
+- **Verkenner 0.2.0: het paneel in Nemo zelf.** Het paneel staat rechts in het Nemo-venster, zoals in de demo, en volgt de selectie: één bestand, meerdere, of geen (dan de documenten in de map). Blijft het gekozen bestand in de selectie, dan blijft het paneel staan. Openen en sluiten met de knop **Paneel** in de balk of Ctrl+Alt+A; open of dicht en de breedte worden onthouden. Het menu **Office Assistent** opent het paneel op Metadateren of Classificeren. Na vastleggen werkt Nemo emblemen, kolommen en de telling in de balk meteen bij. Lukt het plaatsen niet, of staat `"paneelInNemo": false` in `instellingen.json`, dan opent het eigen venster zoals in 0.1.0.
+  - Nieuw: `oa_verkenner/web.py` (webweergave en brug, gedeeld door het eigen venster en Nemo) en `oa_verkenner/zijpaneel.py`.
+  - De verkennerpagina toont **Toon in de verkenner** alleen in het eigen venster, en een eigen tekst als er niets te tonen is.
+- Hersteld: een tekstbestand (txt, md, csv) kon niet naar het platform; de verkenner gaf het formaat `txt` door, het platform kent `tekst`. Ook docm, xlsm en pptx-varianten krijgen nu het formaat van het platform.
+- Hersteld: `oa-verkenner` gestart vanuit een map met een eigen map `oa_verkenner` (zoals de uitgepakte download) gebruikte die en vond het adres niet. De opdracht zet het programmapad nu voorop.
+
 ## 0.25.0 — 2026-12-01
 
 - **Verkenner op Linux (Nemo), fase A**: de Office Assistent voor bestanden die niet in een editor open staan. Nieuw in `verkenner-linux/` (versie 0.1.0):

@@ -56,6 +56,8 @@ export interface BrugStatus {
   os: string;
   programma: string;
   module: string | null;
+  /** Het paneel staat in de verkenner zelf (Nemo), niet in een eigen venster. */
+  ingebed?: boolean;
   bestanden: BestandInfo[];
 }
 

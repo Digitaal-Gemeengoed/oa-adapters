@@ -8,7 +8,11 @@
 - Emblemen en kolommen: in het platform, vergrendeld, geanonimiseerd;
   objecttype, status, classificatie, bewaren tot.
 - Een balk boven de bestandslijst: hoeveel bestanden van de map in het
-  platform staan.
+  platform staan, met een knop voor het paneel.
+- Het paneel zelf staat rechts in het Nemo-venster (oa_verkenner.zijpaneel)
+  en volgt de selectie; Ctrl+Alt+A toont of verbergt het. Lukt dat niet (of
+  staat "paneelInNemo": false in instellingen.json), dan opent het eigen
+  assistentvenster oa-verkenner.
 
 Alles hier leest alleen het bestand en zijn kenmerken (attributen user.oa.*),
 zonder netwerk: Nemo blijft snel, ook zonder verbinding. Wat het platform
@@ -32,6 +36,7 @@ if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
 from oa_verkenner import bestanden as b  # noqa: E402
+from oa_verkenner import instellingen  # noqa: E402
 
 PROGRAMMA = os.environ.get("OA_VERKENNER_PROGRAMMA") or ("@BIN@/oa-verkenner" if not "@BIN@".startswith("@") else os.path.join(os.path.expanduser("~"), ".local", "bin", "oa-verkenner"))
 EMBLEEM = {"platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk"}
@@ -60,6 +65,42 @@ def start(paden, module=None):
         d.destroy()
 
 
+def _paneel_in_nemo():
+    if os.environ.get("OA_VERKENNER_VENSTER"):
+        return False
+    return instellingen().get("paneelInNemo", True) is not False
+
+
+def zijpaneel(window, maak=True):
+    """Het paneel in dit Nemo-venster, of None (dan het eigen venster)."""
+    if window is None or not _paneel_in_nemo():
+        return None
+    try:
+        from oa_verkenner.zijpaneel import Zijpaneel
+    except Exception:  # noqa: BLE001 — geen WebKitGTK in Nemo
+        return None
+    return Zijpaneel.voor(window, maak)
+
+
+def assistent(window, paden, module=None):
+    """De assistent voor deze bestanden: in het Nemo-venster, anders het eigen venster."""
+    z = zijpaneel(window)
+    if z is None and window is None and _paneel_in_nemo():
+        try:
+            from oa_verkenner.zijpaneel import laatste
+
+            z = laatste()
+        except Exception:  # noqa: BLE001
+            z = None
+    if z is not None:
+        try:
+            z.toon(paden, module)
+            return
+        except Exception:  # noqa: BLE001 — bijvoorbeeld geen adres: het eigen venster meldt het
+            pass
+    start(paden, module)
+
+
 def _datum(w):
     if not w:
         return ""
@@ -81,7 +122,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
 
     # -- Rechtermuismenu -----------------------------------------------------
 
-    def get_file_items(self, _window, files):
+    def get_file_items(self, window, files):
         paden = [p for p in (_pad(f) for f in files) if p]
         if not paden or not any(_relevant(p) or os.path.isdir(p) for p in paden):
             return []
@@ -94,16 +135,16 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
             ("Classificeren", "Classificeren", "clas", "Selectielijst en bewaartermijn"),
         ):
             item = Nemo.MenuItem(name="OfficeAssistent::%s" % naam, label=label, tip=tip, icon="")
-            item.connect("activate", lambda _i, m=module: start(paden, m))
+            item.connect("activate", lambda _i, m=module: assistent(window, paden, m))
             sub.append_item(item)
         return [hoofd]
 
-    def get_background_items(self, _window, map_):
+    def get_background_items(self, window, map_):
         pad = _pad(map_)
         if not pad or not os.path.isdir(pad):
             return []
         item = Nemo.MenuItem(name="OfficeAssistent::Map", label="Office Assistent voor deze map", tip="De assistent met de documenten in deze map", icon="oa-verkenner")
-        item.connect("activate", lambda _i: start([pad]))
+        item.connect("activate", lambda _i: assistent(window, [pad]))
         return [item]
 
     # -- Emblemen en kolommen ------------------------------------------------
@@ -191,7 +232,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
         knoppen = Gtk.Box(spacing=6)
         for label, module in (("Assistent openen", None), ("Metadateren", "meta"), ("Classificeren", "clas")):
             knop = Gtk.Button(label=label)
-            knop.connect("clicked", lambda _k, m=module: start([pad], m))
+            knop.connect("clicked", lambda _k, m=module: assistent(None, [pad], m))
             knoppen.pack_start(knop, False, False, 0)
         vak.pack_start(knoppen, False, False, 6)
         vak.show_all()
@@ -199,7 +240,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
 
     # -- Balk boven de bestandslijst -----------------------------------------
 
-    def get_widget(self, uri, _window):
+    def get_widget(self, uri, window):
         if not uri.startswith("file://"):
             return None
         from gi.repository import Gio
@@ -211,9 +252,25 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
         balk.set_name("oa-balk")
         icoon = Gtk.Image.new_from_icon_name("oa-verkenner", Gtk.IconSize.MENU)
         tekst = Gtk.Label(label="Office Assistent", xalign=0)
-        knop = Gtk.Button(label="Assistent voor deze map")
+        z = zijpaneel(window)
+        if z is not None:
+            knop = Gtk.Button(label="Paneel")
+            knop.set_tooltip_text("Het paneel van de Office Assistent tonen of verbergen (Ctrl+Alt+A)")
+            knop.connect("clicked", lambda _k: z.wissel())
+
+            def gezet(w, _oud):
+                # De balk hangt nu in een tabblad: zo weet het paneel welke map daar open is.
+                from oa_verkenner.zijpaneel import voorouder
+
+                slot = voorouder(w, "NemoWindowSlot")
+                if slot is not None:
+                    z.map_gezien(slot, pad)
+
+            balk.connect("hierarchy-changed", gezet)
+        else:
+            knop = Gtk.Button(label="Assistent voor deze map")
+            knop.connect("clicked", lambda _k: start([pad]))
         knop.set_relief(Gtk.ReliefStyle.NONE)
-        knop.connect("clicked", lambda _k: start([pad]))
         balk.pack_start(icoon, False, False, 0)
         balk.pack_start(tekst, True, True, 0)
         balk.pack_end(knop, False, False, 0)
@@ -240,7 +297,11 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
 
         def toon(totaal, vast):
             if not totaal:
-                balk.hide()
+                if z is None:
+                    balk.hide()
+                else:
+                    tekst.set_text("Office Assistent · geen documenten in deze map")
+                    balk.show_all()
                 return False
             if vast == totaal:
                 tekst.set_text("Office Assistent · alle %d documenten in deze map staan in het platform" % totaal)
@@ -249,6 +310,13 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
             balk.show_all()
             return False
 
-        threading.Thread(target=tel, name="oa-balk", daemon=True).start()
+        def opnieuw():
+            threading.Thread(target=tel, name="oa-balk", daemon=True).start()
+
+        if z is not None:
+            # Na vastleggen vanuit het paneel: opnieuw tellen.
+            z.luisteraars.append(opnieuw)
+            balk.connect("destroy", lambda _w: opnieuw in z.luisteraars and z.luisteraars.remove(opnieuw))
+        opnieuw()
         balk.set_no_show_all(False)
         return balk

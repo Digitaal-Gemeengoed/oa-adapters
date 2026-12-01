@@ -606,9 +606,13 @@ def bestand_base64(pad):
         return base64.b64encode(f.read()).decode("ascii")
 
 
+# Het formaat zoals het platform het kent (oa-contract: Formaat).
+FORMAAT = {".docm": "docx", ".xlsm": "xlsx", ".pptm": "pptx", ".txt": "tekst", ".md": "tekst", ".csv": "tekst", ".htm": "html", ".html": "html"}
+
+
 def formaat(pad):
-    e = extensie(pad).lstrip(".")
-    return e or "bin"
+    e = extensie(pad)
+    return FORMAAT.get(e) or e.lstrip(".") or "bin"
 
 
 def mediatype(pad):

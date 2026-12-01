@@ -10,112 +10,37 @@ zoals in de browser, met Keycloak en de tweede factor).
 Gebruik: oa-verkenner [--module ovz|meta|clas] PAD…
 """
 
-import json
 import os
-import secrets
 import sys
-import threading
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("WebKit2", "4.1")
-from gi.repository import Gio, GLib, Gtk, WebKit2  # noqa: E402
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 from oa_verkenner import VERSIE, instellingen  # noqa: E402
 from oa_verkenner.brug import Brug  # noqa: E402
+from oa_verkenner.web import Paneelweergave  # noqa: E402
 
 APP_ID = "nl.digitaalgemeengoed.OaVerkenner"
 MODULES = {"ovz", "meta", "clas", "help"}
-OPSLAG = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "oa-verkenner", "web")
-
-
-def log(*a):
-    if os.environ.get("OA_LOG"):
-        print("[oa-verkenner]", *a, file=sys.stderr, flush=True)
 
 
 class Venster(Gtk.ApplicationWindow):
+    """Het eigen venster naast de verkenner (als het paneel in Nemo zelf niet kan)."""
+
     def __init__(self, app, basis, brug):
         super().__init__(application=app, title="Office Assistent")
-        self.basis = basis
         self.brug = brug
         self.set_default_size(460, 900)
         self.set_icon_name("oa-verkenner")
-        os.makedirs(OPSLAG, exist_ok=True)
-        beheer = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(OPSLAG, "data"), base_cache_directory=os.path.join(OPSLAG, "cache"))
-        context = WebKit2.WebContext.new_with_website_data_manager(beheer)
-        context.get_cookie_manager().set_persistent_storage(os.path.join(OPSLAG, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
-        if os.environ.get("OA_PROEF_TLS_NEGEREN") == "ja":
-            beheer.set_tls_errors_policy(WebKit2.TLSErrorsPolicy.IGNORE)
-        self.web = WebKit2.WebView.new_with_context(context)
-        inst = self.web.get_settings()
-        inst.set_enable_developer_extras(bool(os.environ.get("OA_LOG")))
-        inst.set_javascript_can_open_windows_automatically(False)
-        # Een nieuw venster (target=_blank, window.open) opent in de gewone browser.
-        self.web.connect("create", self._extern)
-        self.web.connect("decide-policy", self._beleid)
-        ucm = self.web.get_user_content_manager()
-        ucm.register_script_message_handler("oaBrug")
-        ucm.connect("script-message-received::oaBrug", self._bericht)
-        self.add(self.web)
-        self.web.show()
-        self.laad()
-
-    def laad(self):
-        module = self.brug.module or "ovz"
-        self.web.load_uri("%s/verkenner#brug=kanaal&sleutel=%s&module=%s" % (self.basis, self.brug.sleutel, module))
-
-    def _extern(self, _web, actie):
-        uri = actie.get_request().get_uri()
-        Gtk.show_uri_on_window(self, uri, Gtk.get_current_event_time())
-        return None
-
-    def _beleid(self, _web, besluit, soort):
-        # Een link naar buiten de integratielaag en Keycloak (bijvoorbeeld de handleiding): in de browser.
-        if soort == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
-            Gtk.show_uri_on_window(self, besluit.get_navigation_action().get_request().get_uri(), Gtk.get_current_event_time())
-            besluit.ignore()
-            return True
-        return False
+        self.paneel = Paneelweergave(basis, brug)
+        self.add(self.paneel.web)
+        self.paneel.web.show()
+        self.paneel.laad()
 
     def selectie_gewijzigd(self):
-        """Een nieuwe selectie uit de verkenner: het paneel leest haar opnieuw."""
-        uri = self.web.get_uri() or ""
-        if not uri.startswith(self.basis + "/verkenner"):
-            self.laad()
-            return
-        self._voer_uit("window.dispatchEvent(new CustomEvent('oa-verkenner-selectie', {detail: %s}))" % json.dumps({"module": self.brug.module}))
-
-    def _bericht(self, _ucm, js):
-        try:
-            waarde = js.get_js_value() if hasattr(js, "get_js_value") else js
-            v = json.loads(waarde.to_json(0))
-        except Exception as e:  # noqa: BLE001
-            log("onleesbaar bericht", e)
-            return
-        uri = self.web.get_uri() or ""
-        if not uri.startswith(self.basis + "/") or not secrets.compare_digest(str(v.get("sleutel", "")), self.brug.sleutel):
-            log("bericht geweigerd van", uri.split("#")[0])
-            return
-        nummer = v.get("id")
-        methode, pad, lichaam = str(v.get("methode", "GET")), str(v.get("pad", "/")), v.get("lichaam")
-
-        def werk():
-            status, uit = self.brug.antwoord(methode, pad, lichaam)
-            GLib.idle_add(self._antwoord, nummer, status, uit)
-
-        threading.Thread(target=werk, name="oa-kanaal", daemon=True).start()
-
-    def _antwoord(self, nummer, status, uit):
-        self._voer_uit("window.__oaBrugAntwoord && window.__oaBrugAntwoord(%s, %s)" % (json.dumps(nummer), json.dumps({"status": status, "lichaam": uit})))
-        return False
-
-    def _voer_uit(self, script):
-        try:
-            self.web.evaluate_javascript(script, -1, None, None, None, None, None)
-        except (AttributeError, TypeError):
-            self.web.run_javascript(script, None, None, None)
+        self.paneel.selectie_gewijzigd()
 
 
 class App(Gtk.Application):

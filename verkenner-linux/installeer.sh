@@ -55,7 +55,8 @@ ok "Programma in $LIB"
 cat > "$BIN/oa-verkenner" <<SCRIPT
 #!/bin/sh
 # Het assistentvenster van de Office Assistent (zie $LIB).
-PYTHONPATH="$LIB\${PYTHONPATH:+:\$PYTHONPATH}" exec $PY -m oa_verkenner.app "\$@"
+# Het programmapad vóór de huidige map, zodat een map oa_verkenner elders niet meedoet.
+exec $PY -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from oa_verkenner.app import main; sys.exit(main())' "$LIB" "\$@"
 SCRIPT
 chmod +x "$BIN/oa-verkenner"
 ok "Opdracht oa-verkenner in $BIN"

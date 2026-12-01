@@ -72,6 +72,7 @@ class BrugTest(unittest.TestCase):
         s, l = self.brug.antwoord("GET", "/bestand/%s/data" % k, None)
         self.assertEqual(s, 200)
         self.assertEqual(len(l["sha256"]), 64)
+        self.assertEqual(l["formaat"], "tekst")  # zoals het platform het kent, niet "txt"
         self.assertTrue(l["data"])
 
     def test_afdruk_en_kenmerken(self):
