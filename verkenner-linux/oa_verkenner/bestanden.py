@@ -112,7 +112,9 @@ def extensie(pad):
 
 
 def soort(pad):
-    """ooxml, odf, tekst, pdf of overig."""
+    """ooxml, odf, tekst, pdf, map of overig."""
+    if os.path.isdir(pad):
+        return "map"
     e = extensie(pad)
     if e in OOXML:
         return "ooxml"
@@ -472,7 +474,7 @@ atexit.register(_bij_afsluiten)
 
 
 def controleer(pad):
-    if not os.path.isfile(pad):
+    if not (os.path.isfile(pad) or os.path.isdir(pad)):
         raise Fout(404, "Dit bestand bestaat niet (meer): %s" % pad)
     if not os.access(pad, os.R_OK):
         raise Fout(403, "Je mag dit bestand niet lezen: %s" % pad)
@@ -805,6 +807,8 @@ def _xattr_zet(pad, naam, waarde):
 
 
 def lees_afdruk(pad):
+    if os.path.isdir(pad):
+        return lees_mapafdruk(pad)
     w = None
     try:
         if kantoor(pad):
@@ -824,6 +828,9 @@ def lees_afdruk(pad):
 
 
 def zet_afdruk(pad, afdruk):
+    if os.path.isdir(pad):
+        zet_mapafdruk(pad, afdruk)
+        return "map"
     tekst = json.dumps(afdruk, ensure_ascii=False, separators=(",", ":"))
     if kantoor(pad):
         zet_eigen(pad, AFDRUK, tekst)
@@ -869,6 +876,8 @@ def verwijder(pad):
 
 def kan_afdruk(pad):
     """Kan de afdruk hier bewaard worden (in het bestand of als attribuut)?"""
+    if os.path.isdir(pad):
+        return os.access(pad, os.W_OK)
     if kantoor(pad) or soort(pad) == "pdf":
         return os.access(pad, os.W_OK)
     try:
@@ -904,6 +913,12 @@ def _cache_schrijf(c):
 
 def zet_kenmerken(pad, kenmerken):
     k = {n: kenmerken[n] for n in VELDEN if n in kenmerken and kenmerken[n] not in (None, "")}
+    if os.path.isdir(pad):
+        # Een map: altijd in de cache (de tijd van een map verandert bij elk nieuw bestand erin).
+        c = _cache_lees()
+        c[os.path.abspath(pad)] = k
+        _cache_schrijf(c)
+        return
     tekst = json.dumps(k, ensure_ascii=False, separators=(",", ":"))
     if not _xattr_zet(pad, XATTR_KENMERKEN, tekst):
         # Geen attributen (netwerkschijf): in de cache, met grootte en tijd om te zien of het bestand veranderde.
@@ -918,6 +933,12 @@ def zet_kenmerken(pad, kenmerken):
 
 
 def lees_kenmerken(pad, met_afdruk=True):
+    if os.path.isdir(pad):
+        return _map_kenmerken(pad, met_afdruk)
+    return _bestand_kenmerken(pad, met_afdruk)
+
+
+def _bestand_kenmerken(pad, met_afdruk=True):
     """Wat de verkenner over het bestand toont; snel, zonder netwerk.
 
     met_afdruk=False (Nemo op een netwerkschijf): alleen de kenmerken, zonder het
@@ -1052,3 +1073,120 @@ def formaat(pad):
 
 def mediatype(pad):
     return MEDIATYPE.get(extensie(pad), "application/octet-stream")
+
+
+# ---------------------------------------------------------------------------
+# Mappen: map, dossier of zaak (OA-ontwerp aggregaties)
+# ---------------------------------------------------------------------------
+
+# De afdruk van een map staat in een verborgen bestand in de map zelf: dat
+# werkt op elke schijf (ook SMB en WebDAV, waar geen uitgebreide attributen
+# zijn) en gaat mee als iemand de map kopieert. Het platform blijft de bron.
+MAPAFDRUK = ".oa-map"
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+
+def lees_mapafdruk(map_):
+    try:
+        with open(os.path.join(map_, MAPAFDRUK), encoding="utf-8") as f:
+            a = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(a, dict) or not _UUID.match(str(a.get("identificatie", ""))):
+        return None
+    return a
+
+
+def zet_mapafdruk(map_, afdruk):
+    """De afdruk in de map; daarna teruglezen (een netwerkschijf kan een schrijfactie stil weigeren)."""
+    if not os.access(map_, os.W_OK):
+        raise Fout(403, "Je mag in deze map niet schrijven: %s" % os.path.basename(map_))
+    a = {k: afdruk[k] for k in ("identificatie", "versie", "objecttype", "objecttypeVersie", "model") if afdruk.get(k) not in (None, "")}
+    tekst = json.dumps(a, ensure_ascii=False, indent=1) + "\n"
+    doel = os.path.join(map_, MAPAFDRUK)
+    try:
+        with open(doel, "w", encoding="utf-8") as f:
+            f.write(tekst)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError as e:
+        raise Fout(500, "De map kon niet worden gemarkeerd: %s" % (_netwerkfout(e) if op_afstand(map_) else e.strerror))
+    if (lees_mapafdruk(map_) or {}).get("identificatie") != a["identificatie"]:
+        raise Fout(502, "De netwerkschijf heeft de markering van de map (%s) niet opgeslagen. Probeer het later opnieuw." % MAPAFDRUK)
+
+
+def verwijder_mapafdruk(map_):
+    """Alleen de markering weg (de map en wat erin staat blijven)."""
+    try:
+        os.unlink(os.path.join(map_, MAPAFDRUK))
+    except FileNotFoundError:
+        pass
+    c = _cache_lees()
+    if c.pop(os.path.abspath(map_), None) is not None:
+        _cache_schrijf(c)
+
+
+def _map_kenmerken(map_, met_afdruk=True):
+    k = dict(_cache_lees().get(os.path.abspath(map_), {}))
+    k.pop("_bestand", None)
+    if met_afdruk:
+        a = lees_mapafdruk(map_)
+        if not a:
+            k = {}
+        else:
+            if k.get("identificatie") and k["identificatie"] != a["identificatie"]:
+                k = {}
+            k.setdefault("identificatie", a["identificatie"])
+            k.setdefault("objecttype", a.get("objecttype"))
+    return {n: v for n, v in k.items() if v not in (None, "")}
+
+
+def map_inhoud(map_, maximaal=300):
+    """De bestanden en mappen in een map, met hun identificatie als ze in het platform staan."""
+    uit = []
+    try:
+        namen = sorted(os.listdir(map_), key=str.lower)
+    except OSError as e:
+        raise Fout(500, "De map kon niet worden gelezen: %s" % e.strerror)
+    afstand = op_afstand(map_)
+    gelezen = 0
+    for naam in namen:
+        if naam.startswith(".") or len(uit) >= maximaal:
+            continue
+        p = os.path.join(map_, naam)
+        if os.path.isdir(p):
+            a = lees_mapafdruk(p)
+            uit.append({"naam": naam, "map": True, **({"identificatie": a["identificatie"]} if a else {})})
+            continue
+        if soort(p) == "overig":
+            continue
+        # Op een netwerkschijf: de afdruk lezen kost een bestand over het netwerk; na 50 alleen de cache.
+        if not afstand or gelezen < 50:
+            a = lees_afdruk(p)
+            gelezen += 1
+            i = a.get("identificatie") if a else None
+        else:
+            i = _bestand_kenmerken(p, met_afdruk=False).get("identificatie")
+        uit.append({"naam": naam, **({"identificatie": i} if i else {})})
+    return uit
+
+
+def map_van_bestand(pad, diepte=6):
+    """De dichtstbijzijnde map (het bestand zelf niet) met een afdruk, hoogstens zes niveaus omhoog, niet boven de thuismap of de koppeling."""
+    grens = {os.path.expanduser("~"), "/"}
+    m = os.path.dirname(os.path.abspath(pad))
+    for _ in range(diepte):
+        a = lees_mapafdruk(m)
+        if a:
+            return {"identificatie": a["identificatie"], "naam": os.path.basename(m) or m}
+        boven = os.path.dirname(m)
+        if m in grens or boven == m or os.path.ismount(m) or m.rstrip("/").endswith(("/gvfs", "/run/user")) or os.path.basename(os.path.dirname(m)) == "gvfs":
+            break
+        m = boven
+    return None
+
+
+def map_html(map_):
+    """Voor de assistent (voorstellen bij classificeren): de naam van de map en wat erin staat."""
+    namen = [x["naam"] for x in map_inhoud(map_, maximaal=200)]
+    return "<h1>%s</h1>%s" % (html.escape(os.path.basename(map_)), "".join("<p>%s</p>" % html.escape(os.path.splitext(n)[0]) for n in namen))

@@ -56,11 +56,12 @@ class Brug:
     # -- selectie ------------------------------------------------------------
 
     def zet_selectie(self, paden, module=None):
-        """De bestanden uit de verkenner (mappen: de bestanden erin, niet dieper)."""
+        """De bestanden uit de verkenner. Een map: de map zelf (map, dossier of zaak), dan de bestanden erin, niet dieper."""
         lijst = []
         for p in paden:
             p = os.path.abspath(p)
             if os.path.isdir(p):
+                lijst.append(p)
                 try:
                     for naam in sorted(os.listdir(p), key=str.lower):
                         q = os.path.join(p, naam)
@@ -89,6 +90,20 @@ class Brug:
         return p
 
     def beschrijving(self, k, p):
+        if os.path.isdir(p):
+            return {
+                "id": k,
+                "naam": os.path.basename(p) or p,
+                "map": os.path.dirname(p),
+                "soort": "map",
+                "formaat": None,
+                "grootte": 0,
+                "gewijzigd": 0,
+                "schrijfbaar": os.access(p, os.W_OK),
+                "kanAfdruk": b.kan_afdruk(p),
+                "kenmerken": b.lees_kenmerken(p, met_afdruk=True),
+                "opslaan": None,
+            }
         try:
             st = os.stat(p)
             grootte, gewijzigd = st.st_size, int(st.st_mtime)
@@ -150,6 +165,11 @@ class Brug:
             actie = delen[2] if len(delen) > 2 else ""
             if actie == "" and methode == "GET":
                 return self.beschrijving(delen[1], p)
+            if actie == "" and methode == "DELETE" and os.path.isdir(p):
+                # Een vernietigde map, dossier of zaak: alleen de markering weg; de map en wat erin staat blijven.
+                b.verwijder_mapafdruk(p)
+                self._gewijzigd(p)
+                return {}
             if actie == "" and methode == "DELETE":
                 # Het stuk is in het platform vernietigd of overgebracht: deze kopie echt weg.
                 b.verwijder(p)
@@ -159,7 +179,14 @@ class Brug:
                 self._gewijzigd(p)
                 return {}
             if actie == "inhoud" and methode == "GET":
-                return {"html": b.inhoud_html(p)}
+                return {"html": b.map_html(p) if os.path.isdir(p) else b.inhoud_html(p)}
+            if actie == "mapinhoud" and methode == "GET":
+                if not os.path.isdir(p):
+                    raise b.Fout(400, "Dit is geen map.")
+                return {"inhoud": b.map_inhoud(p)}
+            if actie == "map" and methode == "GET":
+                # De dichtstbijzijnde geregistreerde map boven het bestand (of de map).
+                return {"map": b.map_van_bestand(p)}
             if actie == "data" and methode == "GET":
                 return {"formaat": b.formaat(p), "mediaType": b.mediatype(p), "data": b.bestand_base64(p), "sha256": b.sha256(p)}
             if actie == "afdruk" and methode == "GET":
@@ -172,7 +199,7 @@ class Brug:
                 self._gewijzigd(p)
                 return {"waar": waar}
             if actie == "eigenschappen" and methode == "GET":
-                return b.eigenschappen(p)
+                return {"standaard": {}, "eigen": {}} if os.path.isdir(p) else b.eigenschappen(p)
             if actie == "eigenschap" and methode == "PUT":
                 naam, waarde = str(lichaam.get("naam", "")), lichaam.get("waarde")
                 if not naam:

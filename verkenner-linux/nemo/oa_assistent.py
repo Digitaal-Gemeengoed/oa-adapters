@@ -176,6 +176,12 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
                 k = b.lees_kenmerken(pad, met_afdruk=not afstand)
             except Exception:  # noqa: BLE001 — een kapot bestand mag Nemo niet hinderen
                 k = {}
+        elif pad and bestand.is_directory():
+            # Een map die als map, dossier of zaak in het platform staat (lokaal: de markering lezen; op afstand: de cache).
+            try:
+                k = b.lees_kenmerken(pad, met_afdruk=not afstand)
+            except Exception:  # noqa: BLE001
+                k = {}
         if k.get("vernietigd"):
             # In het platform vernietigd of overgebracht: deze kopie hoort er niet meer.
             bestand.add_emblem(EMBLEEM["vernietigd"])
@@ -293,6 +299,11 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
             totaal = vast = 0
             afstand = b.op_afstand(pad)
             try:
+                a = b.lees_mapafdruk(pad)
+            except Exception:  # noqa: BLE001
+                a = None
+            soort_map = (a or {}).get("objecttype") if a else None
+            try:
                 for naam in os.listdir(pad):
                     q = os.path.join(pad, naam)
                     if naam.startswith(".") or not _relevant(q):
@@ -307,20 +318,21 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
                         break
             except OSError:
                 pass
-            GLib.idle_add(toon, totaal, vast)
+            GLib.idle_add(toon, totaal, vast, soort_map)
 
-        def toon(totaal, vast):
+        def toon(totaal, vast, soort_map=None):
+            voor = "Office Assistent · deze map is een %s in het platform · " % soort_map if soort_map else "Office Assistent · "
             if not totaal:
-                if z is None:
+                if z is None and not soort_map:
                     balk.hide()
                 else:
-                    tekst.set_text("Office Assistent · geen documenten in deze map")
+                    tekst.set_text(voor + "geen documenten in deze map")
                     balk.show_all()
                 return False
             if vast == totaal:
-                tekst.set_text("Office Assistent · alle %d documenten in deze map staan in het platform" % totaal)
+                tekst.set_text(voor + "alle %d documenten erin staan in het platform" % totaal)
             else:
-                tekst.set_text("Office Assistent · %d van %d documenten in deze map staan in het platform" % (vast, totaal))
+                tekst.set_text(voor + "%d van %d documenten erin staan in het platform" % (vast, totaal))
             balk.show_all()
             return False
 

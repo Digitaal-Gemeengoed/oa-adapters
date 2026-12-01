@@ -1,6 +1,6 @@
 import { isModule, plaatsPaneel, type ModuleId } from "@digitaalgemeengoed/oa-paneel";
 import "@digitaalgemeengoed/oa-paneel/style.css";
-import { LEES, rollenVan, type Objecttype } from "@digitaalgemeengoed/oa-contract";
+import { aggregatieVan, LEES, rollenVan, type Objecttype } from "@digitaalgemeengoed/oa-contract";
 import { registreer, Verbinding } from "@digitaalgemeengoed/oa-kern";
 import { statusbalk, toonProbleem, zorgVoorInlog } from "../src/host/statusbalk";
 import { BestandAdapter, Brug, kanaal, kenmerkenVan, leesObject, type BestandInfo, type BrugStatus } from "../src/verkenner/bestandsadapter";
@@ -128,6 +128,10 @@ function bestand(id = gekozen): BestandInfo {
 
 function standTekst(b: BestandInfo): string {
   const k = b.kenmerken;
+  if (b.soort === "map") {
+    if (k.vernietigd) return `${k.vernietigd} in het platform`;
+    return k.identificatie ? [k.objecttype ?? "map", "in het platform", k.classificatie ? `klasse ${k.classificatie.split(" ")[0]}` : ""].filter(Boolean).join(" · ") : "map, nog niet in het platform";
+  }
   if (b.opslaan?.fout) return "niet opgeslagen op de schijf";
   if (b.kenmerken.vernietigd) return `${b.kenmerken.vernietigd} in het platform: deze kopie hoort er niet meer`;
   if (!k.identificatie) return "nog niet in het platform";
@@ -182,14 +186,17 @@ function toonSelectie() {
   if (fouten) sectie.append(fouten);
   const b = bestand();
   const meer = stand.bestanden.length > 1;
-  const kop = el("div", { className: "vk-kop" }, el("h1", { title: `${b.map}/${b.naam}` }, meer ? `${stand.bestanden.length} bestanden` : b.naam));
+  const mappen = stand.bestanden.filter((x) => x.soort === "map");
+  const aantal = stand.bestanden.length - mappen.length;
+  const kopTekst = !meer ? b.naam : mappen.length === 1 && stand.bestanden[0]!.soort === "map" ? `${stand.bestanden[0]!.naam} · ${aantal} ${aantal === 1 ? "bestand" : "bestanden"}` : `${stand.bestanden.length} bestanden`;
+  const kop = el("div", { className: "vk-kop" }, el("h1", { title: `${b.map}/${b.naam}` }, kopTekst));
   sectie.append(kop);
   const acties = el("div", { className: "vk-acties" });
   const adapter = adapterVoor(b);
   // In Nemo zelf staat het bestand al in beeld; alleen in het eigen venster: terug naar de verkenner.
   if (!stand.ingebed) acties.append(el("button", { type: "button", onclick: () => void adapter.tonenInVerkenner().catch(fout) }, "Toon in de verkenner"));
-  acties.append(el("button", { type: "button", onclick: () => void adapter.openen().catch(fout) }, "Openen"));
-  const nieuw = stand.bestanden.filter((x) => !x.kenmerken.identificatie && x.kanAfdruk);
+  if (b.soort !== "map") acties.append(el("button", { type: "button", onclick: () => void adapter.openen().catch(fout) }, "Openen"));
+  const nieuw = stand.bestanden.filter((x) => x.soort !== "map" && !x.kenmerken.identificatie && x.kanAfdruk);
   if (meer && nieuw.length) {
     acties.append(el("button", { type: "button", className: "vol", onclick: () => toonBatch(nieuw) }, `Naar het platform (${nieuw.length})`));
   }
@@ -200,7 +207,7 @@ function toonSelectie() {
       const knop = el(
         "button",
         { type: "button", onclick: () => kies(x.id) },
-        el("span", { className: `teken ${x.kenmerken.identificatie ? "in" : "uit"}`, ariaHidden: "true" }, x.kenmerken.identificatie ? "●" : "○"),
+        el("span", { className: `teken ${x.kenmerken.identificatie ? "in" : "uit"}`, ariaHidden: "true" }, x.soort === "map" ? (x.kenmerken.identificatie ? "▣" : "▢") : x.kenmerken.identificatie ? "●" : "○"),
         el("span", { className: "naam" }, x.naam),
         el("span", { className: "stand" }, standTekst(x)),
       );
@@ -278,7 +285,8 @@ async function toonBatch(nieuw: BestandInfo[]) {
   try {
     const r = await fetch(LEES.objecttypen, { credentials: "same-origin", headers: { "x-oa-verzoek": "1" } });
     if (!r.ok) throw new Error(`Het platform gaf fout ${r.status}`);
-    typen = (await r.json()) as Objecttype[];
+    // Mappen, dossiers en zaken leg je vast door de map te kiezen, niet hier.
+    typen = ((await r.json()) as Objecttype[]).filter((t) => !aggregatieVan(t.schema));
   } catch (e) {
     vak.replaceChildren(el("p", {}, `De objecttypen konden niet worden geladen: ${(e as Error).message}`));
     return;
@@ -286,8 +294,12 @@ async function toonBatch(nieuw: BestandInfo[]) {
   const keuze = el("select", { name: "objecttype", required: true });
   for (const t of typen) keuze.append(el("option", { value: t.naam }, t.titel || t.naam));
   const knop = el("button", { type: "submit", className: "vol" }, `Vastleggen (${nieuw.length})`);
+  // Staan ze in een map die in het platform staat (map, dossier, zaak), dan meteen erbij voegen.
+  const ouder = stand.bestanden.find((x) => x.soort === "map" && x.kenmerken.identificatie && !x.kenmerken.vernietigd && nieuw.every((n) => n.map === `${x.map}/${x.naam}`));
+  const erbij = el("input", { type: "checkbox", checked: true });
   vak.replaceChildren(
     el("label", {}, "Objecttype voor alle bestanden", keuze),
+    ...(ouder ? [el("label", { className: "vk-vinkje" }, erbij, ` Ook bij ${ouder.kenmerken.objecttype ?? "de map"} ${ouder.naam} voegen (classificatie en bewaartermijn volgen die)`)] : []),
     el("p", {}, "De titel komt uit de documenteigenschappen of de bestandsnaam. Wat verder nog ontbreekt, vul je daarna per stuk aan (Metadateren, Classificeren)."),
     el("div", { className: "knoppen" }, knop, el("button", { type: "button", onclick: () => vak.remove() }, "Annuleren")),
   );
@@ -306,7 +318,8 @@ async function toonBatch(nieuw: BestandInfo[]) {
       try {
         const eig = b.soort === "ooxml" || b.soort === "odf" ? await adapter.leesEigenschappen().catch(() => null) : null;
         const titel = eig?.standaard.titel || b.naam.replace(/\.[^.]+$/, "");
-        await registreer(adapter, verbinding, type.naam, titelVeld ? { [titelVeld]: titel } : {}, "zakelijk", type);
+        const s = await registreer(adapter, verbinding, type.naam, titelVeld ? { [titelVeld]: titel } : {}, "zakelijk", type);
+        if (ouder && erbij.checked && s.object) await verbinding.zetOnderdeelVan(s.object.identificatie, ouder.kenmerken.identificatie!);
         gelukt++;
       } catch (x) {
         fouten.push(`${b.naam}: ${(x as Error).message}`);

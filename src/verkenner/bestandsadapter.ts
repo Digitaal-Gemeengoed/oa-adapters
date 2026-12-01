@@ -2,7 +2,9 @@ import {
   LEES,
   type Adapter,
   type Afdruk,
+  type BestandInMap,
   type Documenteigenschappen,
+  type MapVanBestand,
   type Informatieobject,
   type Inhoud,
   type Melding,
@@ -28,8 +30,9 @@ export interface BestandInfo {
   id: string;
   naam: string;
   map: string;
-  soort: "ooxml" | "odf" | "tekst" | "pdf" | "overig";
-  formaat: string;
+  /** map: een map (in het platform eventueel een map, dossier of zaak). */
+  soort: "ooxml" | "odf" | "tekst" | "pdf" | "map" | "overig";
+  formaat: string | null;
   /** Netwerkschijf: wijzigingen wachten nog op terugzetten, of dat mislukte. */
   opslaan?: { wacht?: boolean; fout?: string } | null;
   grootte: number;
@@ -135,6 +138,12 @@ export class BestandAdapter implements Adapter {
   }
 
   werkomgeving(): Werkomgeving {
+    if (this.isMap()) {
+      // Een map: geen inhoud om vast te leggen, wel een afdruk (.oa-map) en de namen erin (voor voorstellen).
+      const v: Vermogen[] = ["inhoud-opleveren", "tonen"];
+      if (this.bestand.kanAfdruk) v.push("afdruk-schrijven");
+      return { id: "verkenner-nemo", naam: "Nemo (verkenner)", vermogens: v, versie: this.omgeving.programma, platform: this.omgeving.os };
+    }
     const v: Vermogen[] = ["inhoud-opleveren", "tonen", "bestand-opleveren"];
     if (this.bestand.kanAfdruk) v.push("afdruk-schrijven");
     if (KANTOOR.has(this.bestand.soort)) {
@@ -190,12 +199,28 @@ export class BestandAdapter implements Adapter {
     await this.brug.vraag("POST", `${this.pad}/tonen`);
   }
 
-  /** Het stuk is vernietigd of overgebracht: dit bestand echt verwijderen (niet naar de prullenbak). */
+  /** Het stuk is vernietigd of overgebracht: dit bestand echt verwijderen (niet naar de prullenbak); bij een map alleen de markering. */
   async verwijderKopie(): Promise<void> {
     await this.brug.vraag("DELETE", this.pad);
     this.gewijzigd();
     // De selectie opnieuw lezen: dit bestand is er niet meer.
     globalThis.dispatchEvent?.(new CustomEvent("oa-verkenner-selectie", { detail: {} }));
+  }
+
+  /** Is dit een map (map, dossier of zaak in het platform)? */
+  isMap(): boolean {
+    return this.bestand.soort === "map";
+  }
+
+  /** De bestanden en mappen in deze map, met hun identificatie. */
+  async mapInhoud(): Promise<BestandInMap[]> {
+    return (await this.brug.vraag<{ inhoud: BestandInMap[] }>("GET", `${this.pad}/mapinhoud`)).inhoud;
+  }
+
+  /** De dichtstbijzijnde geregistreerde map waar dit bestand in staat. */
+  async mapVanBestand(): Promise<MapVanBestand | null> {
+    if (this.isMap()) return null;
+    return (await this.brug.vraag<{ map: MapVanBestand | null }>("GET", `${this.pad}/map`)).map;
   }
 
   /** Het bestand openen in het programma dat erbij hoort (de editor). */
@@ -219,13 +244,20 @@ export function kenmerkenVan(o: Informatieobject, nu = new Date()): Kenmerken {
     versie: laatste?.nummer,
     status: o.status ?? undefined,
     classificatie: b ? `${b.resultaat} ${b.klasse}`.trim() : (o.classificatie?.resultaat ?? undefined),
-    bewarenTot: b ? (b.waardering === "blijvend-bewaren" ? "blijvend" : (b.archiefactiedatum ?? b.bewaartermijn)) : undefined,
+    bewarenTot: b ? (b.waardering === "blijvend-bewaren" ? "blijvend" : (b.archiefactiedatum ?? termijn(b.bewaartermijn))) : undefined,
     vergrendeld: !!o.vergrendeld,
     geanonimiseerd: laatste?.soort === "anonimisering",
     persoonlijk: o.aard === "persoonlijk",
     ...(o.vernietigd ? { vernietigd: o.vernietigd.soort === "overbrenging" ? ("overgebracht" as const) : ("vernietigd" as const) } : {}),
     bijgewerkt: nu.toISOString(),
   };
+}
+
+/** "P5Y" → "5 jaar (nog niet ingegaan)": de termijn loopt pas vanaf de brondatum (definitief, of het afsluiten van het dossier). */
+function termijn(t: string | undefined): string | undefined {
+  const m = /^P(?:(\d+)Y)?(?:(\d+)M)?$/.exec(t ?? "");
+  if (!m || (!m[1] && !m[2])) return t;
+  return `${[m[1] ? `${m[1]} jaar` : "", m[2] ? `${m[2]} maanden` : ""].filter(Boolean).join(" en ")} (nog niet ingegaan)`;
 }
 
 /** Het object in het platform, met het cookie van de webweergave. */

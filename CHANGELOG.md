@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.30.0 — 2026-12-01
+
+- **Verkenner 0.6.0: mappen als map, dossier of zaak.** Een map selecteren (of geen selectie) toont de map zelf bovenaan, dan de bestanden erin. De identificatie van een geregistreerde map staat in `.oa-map` in de map (werkt ook op SMB en WebDAV). Nemo toont embleem en kolommen ook bij mappen, en de balk zegt *deze map is een dossier in het platform*.
+- *Naar het platform (n)* in een geregistreerde map: met *Ook bij dossier … voegen* (standaard aan). Mappen, dossiers en zaken staan niet in de keuze van objecttypen voor bestanden.
+- Bewaren tot zonder datum: *5 jaar (nog niet ingegaan)* in plaats van `P5Y`.
+- oa-contract 0.16.2, oa-kern 0.16.3, oa-paneel 0.24.4. Ontwerp: `oa-uitrol/docs/ontwerp/aggregaties.md`.
+
 ## 0.29.0 — 2026-12-01
 
 - **Verkenner 0.5.0: vernietigde stukken.** Een kopie van een stuk dat in het platform is vernietigd of overgebracht, krijgt het embleem *vernietigd* en de status *vernietigd* of *overgebracht* in de kolom. In het paneel: *Deze kopie verwijderen…* (de brug: `DELETE /bestand/<id>`). De assistent verwijdert nooit uit zichzelf.

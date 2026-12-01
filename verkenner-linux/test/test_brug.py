@@ -44,8 +44,37 @@ class BrugTest(unittest.TestCase):
     def test_map_wordt_een_niveau_uitgevouwen(self):
         self.brug.zet_selectie([self.map], "meta")
         l = self.status()
-        self.assertEqual([x["naam"] for x in l["bestanden"]], ["b.txt", "notitie.txt"])
+        # Eerst de map zelf (map, dossier of zaak in het platform), dan de bestanden erin.
+        self.assertEqual([x["naam"] for x in l["bestanden"]], [os.path.basename(self.map), "b.txt", "notitie.txt"])
+        self.assertEqual(l["bestanden"][0]["soort"], "map")
         self.assertEqual(l["module"], "meta")
+
+    def test_map_als_dossier(self):
+        """De afdruk van een map in .oa-map; de inhoud met identificaties; de map boven een bestand; verwijderen haalt alleen de markering weg."""
+        self.brug.zet_selectie([self.map])
+        l = self.status()["bestanden"]
+        m, notitie = l[0], next(x for x in l if x["naam"] == "notitie.txt")
+        self.assertTrue(m["kanAfdruk"])
+        self.assertEqual(self.brug.antwoord("GET", "/bestand/%s/afdruk" % m["id"], None)[1], {"afdruk": None})
+        afdruk = {"identificatie": "11111111-2222-3333-4444-555555555555", "versie": 0, "objecttype": "dossier", "objecttypeVersie": 1}
+        s, a = self.brug.antwoord("PUT", "/bestand/%s/afdruk" % m["id"], {"afdruk": afdruk})
+        self.assertEqual((s, a), (200, {"waar": "map"}))
+        self.assertTrue(os.path.isfile(os.path.join(self.map, ".oa-map")))
+        self.assertEqual(self.brug.antwoord("GET", "/bestand/%s/afdruk" % m["id"], None)[1]["afdruk"]["identificatie"], afdruk["identificatie"])
+        # Een bestand in de map: de map erboven is gevonden; de map zelf zoekt niet boven zichzelf (in het platform: geen kring).
+        s, v = self.brug.antwoord("GET", "/bestand/%s/map" % notitie["id"], None)
+        self.assertEqual(v["map"], {"identificatie": afdruk["identificatie"], "naam": os.path.basename(self.map)})
+        # De inhoud: bestanden en submappen, geen verborgen bestanden.
+        s, i = self.brug.antwoord("GET", "/bestand/%s/mapinhoud" % m["id"], None)
+        self.assertEqual(s, 200)
+        self.assertEqual([x["naam"] for x in i["inhoud"]], ["b.txt", "dieper", "notitie.txt"])
+        self.assertTrue(i["inhoud"][1]["map"])
+        self.assertIn("notitie", self.brug.antwoord("GET", "/bestand/%s/inhoud" % m["id"], None)[1]["html"])
+        self.assertEqual(self.status()["bestanden"][0]["kenmerken"]["identificatie"], afdruk["identificatie"])
+        # Vernietigd in het platform: alleen de markering weg, de map en de bestanden blijven.
+        self.assertEqual(self.brug.antwoord("DELETE", "/bestand/%s" % m["id"], None)[0], 200)
+        self.assertFalse(os.path.exists(os.path.join(self.map, ".oa-map")))
+        self.assertTrue(os.path.isfile(os.path.join(self.map, "notitie.txt")))
 
     def test_kenmerk_blijft_gelijk_bij_nieuwe_selectie(self):
         p = os.path.join(self.map, "notitie.txt")
@@ -151,7 +180,7 @@ class HulpTest(unittest.TestCase):
             st = antwoorden[2]["lichaam"]
             self.assertTrue(st["ingebed"])
             self.assertEqual(st["module"], "meta")
-            self.assertEqual([x["naam"] for x in st["bestanden"]], ["a.txt"])
+            self.assertEqual([x["naam"] for x in st["bestanden"]], [os.path.basename(map_), "a.txt"])
         finally:
             shutil.rmtree(map_, ignore_errors=True)
 
