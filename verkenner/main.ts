@@ -8,8 +8,8 @@ import "./verkenner.css";
 
 /**
  * Het assistentvenster naast de verkenner (oa-verkenner, Nemo op Linux).
- * De verkenner geeft de gekozen bestanden; hier staat de lijst, en voor het
- * gekozen bestand het gewone paneel met de modules die zonder open document
+ * De verkenner geeft de gekozen bestanden; bovenaan staat het gekozen stuk,
+ * de lijst staat in de module Objecten, en voor het gekozen bestand het gewone paneel met de modules die zonder open document
  * zin hebben: Overzicht (vastleggen), Metadateren, Classificeren en Help.
  *
  * #brug=kanaal&sleutel=<sleutel>&module=<module>: de sleutel bewaren we alleen
@@ -18,6 +18,8 @@ import "./verkenner.css";
  */
 const OPSLAG = "oa-verkenner-brug";
 const MODULES: ModuleId[] = ["ovz", "meta", "clas", "help"];
+/** Meer dan één bestand of een map: de lijst in een eigen module, Objecten (in de editors staat daar Onderdelen). */
+const MET_OBJECTEN: ModuleId[] = ["ovz", "obj", "meta", "clas", "help"];
 const meld = statusbalk(document.getElementById("status")!, "");
 
 function leesSleutel(): { sleutel: string; module?: ModuleId } | null {
@@ -45,6 +47,11 @@ let brug: Brug;
 let stand: BrugStatus;
 let gekozen = "";
 let module: ModuleId | undefined;
+/** De module die nu open is: bij een nieuwe selectie blijft die open (ook Objecten). */
+let laatst: ModuleId = "ovz";
+let objectenPlek: HTMLElement | null = null;
+let metObjecten = false;
+let zetTeller: ((n?: number) => void) | null = null;
 let weg: (() => void) | null = null;
 let ververs: ReturnType<typeof setInterval> | undefined;
 
@@ -111,8 +118,9 @@ async function laad(opnieuw = true) {
     return;
   }
   // Blijft het gekozen bestand in de selectie (in Nemo: een bestand erbij, of niets meer geselecteerd),
-  // dan blijft het paneel staan zoals het was; alleen de lijst erboven wordt bijgewerkt.
-  const blijft = !opnieuw && weg !== null && stand.bestanden.some((b) => b.id === gekozen);
+  // dan blijft het paneel staan zoals het was; alleen de kop en de lijst (Objecten) worden bijgewerkt.
+  // Van één naar meer bestanden (of terug): opnieuw, want dan komt of gaat de module Objecten.
+  const blijft = !opnieuw && weg !== null && stand.bestanden.some((b) => b.id === gekozen) && meer() === metObjecten;
   if (!stand.bestanden.some((b) => b.id === gekozen)) gekozen = stand.bestanden[0]!.id;
   // Staat het formulier "Naar het platform" open en blijft het gekozen stuk, dan niet opnieuw opbouwen.
   if (blijft && document.querySelector(".vk-batch")) meldOpslaan();
@@ -178,6 +186,7 @@ function opslagfouten(): HTMLElement | null {
   return vak;
 }
 
+/** Bovenaan: wat er gekozen is, en terug naar de verkenner of openen. De lijst staat in de module Objecten. */
 function toonSelectie() {
   const sectie = document.getElementById("selectie")!;
   sectie.hidden = false;
@@ -185,47 +194,77 @@ function toonSelectie() {
   const fouten = opslagfouten();
   if (fouten) sectie.append(fouten);
   const b = bestand();
-  const meer = stand.bestanden.length > 1;
-  const mappen = stand.bestanden.filter((x) => x.soort === "map");
-  const aantal = stand.bestanden.length - mappen.length;
-  const sub = mappen.length - 1;
-  const kopTekst = !meer
-    ? b.naam
-    : stand.bestanden[0]!.soort === "map"
-      ? `${stand.bestanden[0]!.naam} · ${aantal} ${aantal === 1 ? "bestand" : "bestanden"}${sub > 0 ? `, ${sub} ${sub === 1 ? "map" : "mappen"}` : ""}`
-      : `${stand.bestanden.length} bestanden`;
-  const kop = el("div", { className: "vk-kop" }, el("h1", { title: `${b.map}/${b.naam}` }, kopTekst));
+  const kop = el("div", { className: "vk-kop" }, el("h1", { title: `${b.map}/${b.naam}` }, b.naam));
   sectie.append(kop);
+  if (meer()) sectie.append(el("p", { className: "vk-context" }, waarTekst(b)));
   const acties = el("div", { className: "vk-acties" });
   const adapter = adapterVoor(b);
   // In Nemo zelf staat het bestand al in beeld; alleen in het eigen venster: terug naar de verkenner.
   if (!stand.ingebed) acties.append(el("button", { type: "button", onclick: () => void adapter.tonenInVerkenner().catch(fout) }, "Toon in de verkenner"));
   if (b.soort !== "map") acties.append(el("button", { type: "button", onclick: () => void adapter.openen().catch(fout) }, "Openen"));
-  const nieuw = stand.bestanden.filter((x) => x.soort !== "map" && !x.kenmerken.identificatie && x.kanAfdruk);
-  if (meer && nieuw.length) {
-    acties.append(el("button", { type: "button", className: "vol", onclick: () => toonBatch(nieuw) }, `Naar het platform (${nieuw.length})`));
-  }
-  sectie.append(acties);
-  if (meer) {
-    const lijst = el("ul", { className: "vk-lijst" });
-    for (const x of stand.bestanden) {
-      const knop = el(
-        "button",
-        { type: "button", onclick: () => kies(x.id) },
-        el("span", { className: `teken ${x.kenmerken.identificatie ? "in" : "uit"}`, ariaHidden: "true" }, x.soort === "map" ? (x.kenmerken.identificatie ? "▣" : "▢") : x.kenmerken.identificatie ? "●" : "○"),
-        el("span", { className: "naam" }, x.naam),
-        el("span", { className: "stand" }, standTekst(x)),
-      );
-      knop.setAttribute("aria-current", String(x.id === gekozen));
-      lijst.append(el("li", {}, knop));
-    }
-    sectie.append(lijst);
-  }
+  if (acties.childElementCount) sectie.append(acties);
+  toonObjecten();
 }
 
+function meer(): boolean {
+  return stand.bestanden.length > 1;
+}
+
+/** "testdocumenten · 7 bestanden, 1 map" of "3 bestanden". */
+function contextTekst(): string {
+  const mappen = stand.bestanden.filter((x) => x.soort === "map");
+  const aantal = stand.bestanden.length - mappen.length;
+  const sub = mappen.length - 1;
+  return stand.bestanden[0]!.soort === "map"
+    ? `In ${stand.bestanden[0]!.naam} · ${aantal} ${aantal === 1 ? "bestand" : "bestanden"}${sub > 0 ? `, ${sub} ${sub === 1 ? "map" : "mappen"}` : ""}`
+    : `${stand.bestanden.length} bestanden gekozen`;
+}
+
+/** Onder de naam bovenaan: in welke map het gekozen stuk staat, of (bij de map zelf) wat erin zit. */
+function waarTekst(b: BestandInfo): string {
+  const eerste = stand.bestanden[0]!;
+  if (eerste.soort !== "map") return `${stand.bestanden.length} bestanden gekozen`;
+  if (b.id === eerste.id) return contextTekst().replace(/^In [^·]+· /, "Met ");
+  return `In ${eerste.naam}`;
+}
+
+function nogNietIn(): BestandInfo[] {
+  return stand.bestanden.filter((x) => x.soort !== "map" && !x.kenmerken.identificatie && x.kanAfdruk);
+}
+
+/** De module Objecten: de gekozen bestanden en mappen, en ze in één keer naar het platform. */
+function toonObjecten() {
+  const nieuw = nogNietIn();
+  zetTeller?.(nieuw.length || undefined);
+  const plek = objectenPlek;
+  if (!plek) return;
+  const batch = plek.querySelector(".vk-batch");
+  plek.replaceChildren();
+  plek.append(el("p", { className: "vk-context" }, contextTekst()));
+  if (nieuw.length) {
+    plek.append(el("div", { className: "vk-acties" }, el("button", { type: "button", className: "vol", onclick: () => toonBatch(nieuw) }, `Naar het platform (${nieuw.length})`)));
+  }
+  if (batch) plek.append(batch);
+  const lijst = el("ul", { className: "vk-lijst" });
+  for (const x of stand.bestanden) {
+    const knop = el(
+      "button",
+      { type: "button", onclick: () => kies(x.id) },
+      el("span", { className: `teken ${x.kenmerken.identificatie ? "in" : "uit"}`, ariaHidden: "true" }, x.soort === "map" ? (x.kenmerken.identificatie ? "▣" : "▢") : x.kenmerken.identificatie ? "●" : "○"),
+      el("span", { className: "naam" }, x.naam),
+      el("span", { className: "stand" }, standTekst(x)),
+    );
+    knop.setAttribute("aria-current", String(x.id === gekozen));
+    lijst.append(el("li", {}, knop));
+  }
+  plek.append(lijst);
+}
+
+/** Een object uit de lijst kiezen: het paneel gaat naar het Overzicht van dat object. */
 function kies(id: string) {
   if (id === gekozen) return;
   gekozen = id;
+  module = "ovz";
   toonSelectie();
   toonPaneel();
 }
@@ -240,7 +279,30 @@ function toonPaneel() {
   plek.replaceChildren();
   const b = bestand();
   const adapter = adapterVoor(b);
-  weg = plaatsPaneel(plek, adapter, { knoppen: "boven", module: module ?? "ovz", modules: MODULES });
+  weg = plaatsPaneel(plek, adapter, {
+    knoppen: "boven",
+    module: module ?? laatst,
+    modules: (metObjecten = meer()) ? MET_OBJECTEN : MODULES,
+    bijModule: (m) => {
+      laatst = m;
+    },
+    objecten: {
+      teken: (p) => {
+        objectenPlek = p;
+        toonObjecten();
+        return () => {
+          if (objectenPlek === p) objectenPlek = null;
+        };
+      },
+      teller: (zet) => {
+        zetTeller = zet;
+        zet(nogNietIn().length || undefined);
+        return () => {
+          if (zetTeller === zet) zetTeller = null;
+        };
+      },
+    },
+  });
   module = undefined;
   // Zolang dit bestand open staat: de kenmerken bijhouden (het paneel kan classificeren, de status wijzigen …).
   clearInterval(ververs);
@@ -281,7 +343,8 @@ async function bijwerken(lijst: BestandInfo[]) {
 
 /** Meerdere bestanden in één keer naar het platform: één objecttype, de titel uit het bestand; de rest per stuk aanvullen. */
 async function toonBatch(nieuw: BestandInfo[]) {
-  const sectie = document.getElementById("selectie")!;
+  const sectie = objectenPlek;
+  if (!sectie) return;
   sectie.querySelector(".vk-batch")?.remove();
   const vak = el("form", { className: "vk-batch" });
   vak.append(el("p", {}, "De assistent laadt de objecttypen…"));

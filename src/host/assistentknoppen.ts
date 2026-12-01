@@ -28,7 +28,7 @@ export interface KnopInfo {
 export function assistentKnoppen(selectie = false): KnopInfo[] {
   return [
     { id: "paneel", naam: "Paneel", svg: svg(PANEEL) },
-    ...MODULES.filter((m) => m.id !== "help").map((m) => ({ id: m.id, naam: m.volgt ? `${m.naam} (volgt)` : m.naam, svg: icoonSvg(m.id, "currentColor", 16).replace("<svg ", '<svg aria-hidden="true" ') })),
+    ...MODULES.filter((m) => m.id !== "help" && !m.vanHost).map((m) => ({ id: m.id, naam: m.volgt ? `${m.naam} (volgt)` : m.naam, svg: icoonSvg(m.id, "currentColor", 16).replace("<svg ", '<svg aria-hidden="true" ') })),
     { id: "beoordelen", naam: "Beoordelen", svg: svg(ZOEK) },
     ...(selectie ? [{ id: "anon-selectie" as const, naam: "Anonimiseer selectie", svg: svg(SELECTIE) }] : []),
   ];

@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.34.0 — 2026-12-01
+
+- **Verkenner: de lijst met gekozen bestanden en mappen staat in een eigen module, Objecten**, in plaats van boven het paneel. Bovenaan blijft een smalle kop: het gekozen stuk, in welke map het staat (of bij de map: hoeveel erin zit), *Toon in de verkenner* en *Openen*. In Objecten staan de lijst en *Naar het platform (n)*; het getal op de knop is het aantal dat nog niet in het platform staat. Een stuk kiezen in de lijst opent het Overzicht ervan. Bij één bestand is er geen Objecten. Bij een nieuwe selectie blijft de module open die open was. Geldt voor Nemo en het venster naast de Windows Verkenner (dezelfde pagina; niets opnieuw installeren).
+- De werkbalken van de editors tonen alleen de modules die daar horen (niet Objecten).
+
 ## 0.33.0 — 2026-12-01
 
 - **Verkenner voor Windows 0.1.0 (nieuw, nog niet op Windows getest): de assistent in een eigen venster naast de Windows Verkenner.** Het venster (pywebview met WebView2) laadt dezelfde pagina `/verkenner` als in Nemo en volgt wat je in het actieve tabblad van de Verkenner selecteert. Rechtermuismenu *Office Assistent* (Assistent openen, Metadateren, Classificeren) op bestanden, mappen en de achtergrond van een map; in Windows 11 onder *Meer opties weergeven*. Meerdere gekozen bestanden komen samen in één venster. Een map die een dossier of zaak is, krijgt een pictogram via `desktop.ini`. Installeren zonder beheerdersrechten met `installeer.cmd` (eigen Python in `%LOCALAPPDATA%\OfficeAssistent`). De zip `oa-verkenner-windows-basis.zip` wordt meegebouwd (`scripts/maak-verkenner-windows.mjs`). Ontwerp: `oa-uitrol/docs/ontwerp/verkenner-windows.md`.
