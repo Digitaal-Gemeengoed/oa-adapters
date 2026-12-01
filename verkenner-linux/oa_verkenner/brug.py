@@ -104,8 +104,12 @@ class Brug:
             "gewijzigd": gewijzigd,
             "schrijfbaar": os.access(p, os.W_OK),
             "kanAfdruk": b.kan_afdruk(p),
-            "kenmerken": b.lees_kenmerken(p),
+            "kenmerken": b.lees_kenmerken(p, met_afdruk=self._met_afdruk(p)),
         }
+
+    def _met_afdruk(self, p):
+        """Lokaal altijd; op een netwerkschijf alleen bij een kleine selectie (elk bestand gaat over het netwerk)."""
+        return not b.op_afstand(p) or len(self._volgorde) <= 25
 
     # -- vragen van het paneel ------------------------------------------------
 

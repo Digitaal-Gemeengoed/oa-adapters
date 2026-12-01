@@ -28,6 +28,8 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+
+from oa_verkenner import pdf
 from xml.etree import ElementTree as ET
 
 AFDRUK = "oa-afdruk"
@@ -123,6 +125,46 @@ def kantoor(pad):
     return soort(pad) in ("ooxml", "odf")
 
 
+# Bestandssystemen op afstand: een gekoppelde WebDAV-schijf (gvfs, ook SMB en SFTP via gvfs),
+# davfs2, of een andere FUSE-koppeling. Daar leest de verkenner in Nemo geen bestanden
+# (dat gaat per bestand over het netwerk) en schrijft ze in één keer, niet in delen.
+_OP_AFSTAND = ("fuse.gvfsd-fuse", "fuse.davfs", "davfs", "fuse.rclone", "fuse.sshfs", "cifs", "smb3", "nfs", "nfs4")
+_koppelingen = None
+
+
+def _lees_koppelingen():
+    global _koppelingen
+    if _koppelingen is None:
+        lijst = []
+        try:
+            with open("/proc/self/mounts", encoding="utf-8") as f:
+                for regel in f:
+                    delen = regel.split()
+                    if len(delen) >= 3:
+                        lijst.append((delen[1].replace("\\040", " "), delen[2]))
+        except OSError:
+            pass
+        lijst.sort(key=lambda x: len(x[0]), reverse=True)
+        _koppelingen = lijst
+    return _koppelingen
+
+
+def op_afstand(pad):
+    """Staat dit bestand op een netwerkschijf (WebDAV via gvfs en dergelijke)?"""
+    pad = os.path.abspath(pad)
+    if "/gvfs/" in pad and pad.startswith("/run/user/"):
+        return True
+    for punt, soort_ in _lees_koppelingen():
+        if pad == punt or pad.startswith(punt.rstrip("/") + "/"):
+            return soort_ in _OP_AFSTAND
+    return False
+
+
+def vernieuw_koppelingen():
+    global _koppelingen
+    _koppelingen = None
+
+
 def controleer(pad):
     if not os.path.isfile(pad):
         raise Fout(404, "Dit bestand bestaat niet (meer): %s" % pad)
@@ -158,7 +200,8 @@ def _schrijf_zip(pad, wijzigingen):
     """Vervangt of voegt onderdelen toe (naam → bytes); de rest blijft byte voor byte gelijk."""
     if not os.access(pad, os.W_OK):
         raise Fout(403, "Je mag dit bestand niet wijzigen: %s" % os.path.basename(pad))
-    map_ = os.path.dirname(os.path.abspath(pad))
+    afstand = op_afstand(pad)
+    map_ = None if afstand else os.path.dirname(os.path.abspath(pad))
     fd, tijdelijk = tempfile.mkstemp(prefix=".oa-", suffix=extensie(pad), dir=map_)
     os.close(fd)
     try:
@@ -173,15 +216,40 @@ def _schrijf_zip(pad, wijzigingen):
             for naam, data in wijzigingen.items():
                 if naam not in gedaan:
                     nieuw.writestr(naam, data, compress_type=zipfile.ZIP_DEFLATED)
-        shutil.copystat(pad, tijdelijk)
-        _kopieer_xattrs(pad, tijdelijk)
-        os.replace(tijdelijk, pad)
+        vervang(pad, tijdelijk, afstand)
     except Exception:
         try:
             os.unlink(tijdelijk)
         except OSError:
             pass
         raise
+
+
+def vervang(pad, tijdelijk, afstand=None):
+    """Het bestand vervangen door de nieuwe inhoud in `tijdelijk` (dat daarna weg is).
+
+    Lokaal: rechten, tijden en attributen overnemen en atomair hernoemen. Op een
+    netwerkschijf: de inhoud in één keer schrijven (gvfs stuurt het bij sluiten
+    in één PUT); hernoemen over een bestaand bestand kan daar niet altijd.
+    """
+    if afstand is None:
+        afstand = op_afstand(pad)
+    if afstand:
+        try:
+            with open(tijdelijk, "rb") as van, open(pad, "wb") as naar:
+                shutil.copyfileobj(van, naar, 1 << 20)
+        finally:
+            try:
+                os.unlink(tijdelijk)
+            except OSError:
+                pass
+        return
+    try:
+        shutil.copystat(pad, tijdelijk)
+    except OSError:
+        pass
+    _kopieer_xattrs(pad, tijdelijk)
+    os.replace(tijdelijk, pad)
 
 
 def _kopieer_xattrs(van, naar):
@@ -425,9 +493,13 @@ def _xattr_zet(pad, naam, waarde):
 
 
 def lees_afdruk(pad):
+    w = None
     try:
-        w = lees_eigen(pad).get(AFDRUK) if kantoor(pad) else None
-    except Fout:
+        if kantoor(pad):
+            w = lees_eigen(pad).get(AFDRUK)
+        elif soort(pad) == "pdf":
+            w = pdf.lees(pad, alleen_staart=op_afstand(pad))
+    except (Fout, OSError):
         w = None
     w = w or _xattr_lees(pad, XATTR_AFDRUK)
     if not w:
@@ -445,6 +517,16 @@ def zet_afdruk(pad, afdruk):
         zet_eigen(pad, AFDRUK, tekst)
         _xattr_zet(pad, XATTR_AFDRUK, tekst)
         return "bestand"
+    if soort(pad) == "pdf":
+        if not os.access(pad, os.W_OK):
+            raise Fout(403, "Je mag dit bestand niet wijzigen: %s" % os.path.basename(pad))
+        try:
+            # In het Info-woordenboek, als incrementele update: een handtekening blijft geldig.
+            pdf.schrijf(pad, tekst, herschrijf=op_afstand(pad))
+            _xattr_zet(pad, XATTR_AFDRUK, tekst)
+            return "bestand"
+        except pdf.PdfFout:
+            pass  # bijvoorbeeld versleuteld: dan het attribuut, als dat kan
     if _xattr_zet(pad, XATTR_AFDRUK, tekst):
         return "attribuut"
     raise Fout(409, "Dit bestandssysteem bewaart geen kenmerken bij het bestand; de assistent kan dit bestand na vastleggen niet herkennen.")
@@ -452,7 +534,7 @@ def zet_afdruk(pad, afdruk):
 
 def kan_afdruk(pad):
     """Kan de afdruk hier bewaard worden (in het bestand of als attribuut)?"""
-    if kantoor(pad):
+    if kantoor(pad) or soort(pad) == "pdf":
         return os.access(pad, os.W_OK)
     try:
         os.listxattr(pad)
@@ -489,13 +571,23 @@ def zet_kenmerken(pad, kenmerken):
     k = {n: kenmerken[n] for n in VELDEN if n in kenmerken and kenmerken[n] not in (None, "")}
     tekst = json.dumps(k, ensure_ascii=False, separators=(",", ":"))
     if not _xattr_zet(pad, XATTR_KENMERKEN, tekst):
+        # Geen attributen (netwerkschijf): in de cache, met grootte en tijd om te zien of het bestand veranderde.
         c = _cache_lees()
+        try:
+            st = os.stat(pad)
+            k["_bestand"] = [st.st_size, int(st.st_mtime)]
+        except OSError:
+            pass
         c[os.path.abspath(pad)] = k
         _cache_schrijf(c)
 
 
 def lees_kenmerken(pad, met_afdruk=True):
-    """Wat de verkenner over het bestand toont; snel, zonder netwerk."""
+    """Wat de verkenner over het bestand toont; snel, zonder netwerk.
+
+    met_afdruk=False (Nemo op een netwerkschijf): alleen de kenmerken, zonder het
+    bestand te openen; een vermelding in de cache geldt zolang grootte en tijd gelijk zijn.
+    """
     w = _xattr_lees(pad, XATTR_KENMERKEN)
     k = {}
     if w:
@@ -505,6 +597,14 @@ def lees_kenmerken(pad, met_afdruk=True):
             k = {}
     else:
         k = dict(_cache_lees().get(os.path.abspath(pad), {}))
+        merk = k.pop("_bestand", None)
+        if merk:
+            try:
+                st = os.stat(pad)
+                if [st.st_size, int(st.st_mtime)] != merk:
+                    k = {}  # het bestand is veranderd (door iemand anders): eerst opnieuw lezen
+            except OSError:
+                k = {}
     if met_afdruk:
         a = lees_afdruk(pad)
         if a:

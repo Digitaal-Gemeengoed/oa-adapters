@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.27.0 — 2026-12-01
+
+- **Verkenner 0.3.0: gewone WebDAV-schijven.** De assistent werkt ook op een gekoppelde schijf in Nemo (Nextcloud en dergelijke, via gvfs; ook smb en sftp): kolommen, emblemen, de balk en het paneel, en vastleggen. Op zo'n schijf opent Nemo geen bestanden voor kolommen en emblemen; die komen uit een lijst op de eigen computer, zolang grootte en tijd van het bestand gelijk zijn. Schrijven gaat in één keer naar de schijf.
+- **De afdruk in de pdf zelf** (`/OaAfdruk` in het Info-woordenboek), als incrementele update: de bestaande bytes blijven gelijk, een digitale handtekening blijft geldig. Een pdf wordt zo overal herkend, ook als kopie of op een schijf zonder uitgebreide attributen. Versleutelde pdf's: zoals voorheen het attribuut. Nieuw: `oa_verkenner/pdf.py`, `test/test_pdf.py`.
+- In Nemo draait de koppeling met de bestanden in een eigen hulpproces (`oa_verkenner/hulp.py`): Python-threads kregen in Nemo maar af en toe de beurt (één `/status` op een netwerkschijf duurde ruim 20 seconden), en een trage schijf houdt Nemo nu niet op.
+- Hersteld: een andere selectie tijdens het laden van het paneel ging verloren; daarna vroeg het paneel naar een bestand dat niet meer bij de selectie hoorde. De verkennerpagina luistert nu meteen en laadt na afloop opnieuw.
+- Hersteld: na een update van de server kon de webweergave een oude pagina uit haar cache tonen; ze cachet nu zo min mogelijk.
+
 ## 0.26.0 — 2026-12-01
 
 - **Verkenner 0.2.0: het paneel in Nemo zelf.** Het paneel staat rechts in het Nemo-venster, zoals in de demo, en volgt de selectie: één bestand, meerdere, of geen (dan de documenten in de map). Blijft het gekozen bestand in de selectie, dan blijft het paneel staan. Openen en sluiten met de knop **Paneel** in de balk of Ctrl+Alt+A; open of dicht en de breedte worden onthouden. Het menu **Office Assistent** opent het paneel op Metadateren of Classificeren. Na vastleggen werkt Nemo emblemen, kolommen en de telling in de balk meteen bij. Lukt het plaatsen niet, of staat `"paneelInNemo": false` in `instellingen.json`, dan opent het eigen venster zoals in 0.1.0.

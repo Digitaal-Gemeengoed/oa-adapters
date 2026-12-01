@@ -111,5 +111,40 @@ class BrugTest(unittest.TestCase):
         self.assertTrue(l["melding"])
 
 
+class HulpTest(unittest.TestCase):
+    """Het hulpproces voor Nemo: selectie en vragen via stdin/stdout."""
+
+    def test_protocol(self):
+        import json
+        import subprocess
+
+        map_ = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(map_, "a.txt"), "w") as f:
+                f.write("tekst")
+            hier = os.path.join(os.path.dirname(__file__), "..")
+            invoer = "\n".join(json.dumps(x) for x in (
+                {"id": 1, "soort": "selectie", "paden": [map_], "module": "meta"},
+                {"id": 2, "soort": "vraag", "methode": "GET", "pad": "/status"},
+            )) + "\n"
+            p = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from oa_verkenner.hulp import main; main()", hier],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=dict(os.environ, HOME=map_))
+            p.stdin.write(invoer)
+            p.stdin.flush()
+            antwoorden = {}
+            while len(antwoorden) < 2:
+                b = json.loads(p.stdout.readline())
+                antwoorden[b["id"]] = b
+            p.stdin.close()
+            p.wait(timeout=10)
+            self.assertEqual(antwoorden[1]["status"], 200)
+            st = antwoorden[2]["lichaam"]
+            self.assertTrue(st["ingebed"])
+            self.assertEqual(st["module"], "meta")
+            self.assertEqual([x["naam"] for x in st["bestanden"]], ["a.txt"])
+        finally:
+            shutil.rmtree(map_, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

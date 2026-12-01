@@ -105,13 +105,30 @@ class Bestanden(unittest.TestCase):
                 with __import__("zipfile").ZipFile(pad) as z:
                     self.assertIsNone(z.testzip())
 
-    def test_afdruk_als_attribuut_bij_pdf(self):
+    def test_afdruk_in_pdf(self):
         pad = self.kopie("pdf")
         afdruk = {"identificatie": "0b9d2c1e-2222-4222-8333-444455556666", "versie": 1, "objecttype": "besluit"}
-        voor = b.sha256(pad)
-        self.assertEqual(b.zet_afdruk(pad, afdruk), "attribuut")
+        with open(pad, "rb") as f:
+            voor = f.read()
+        tekst_voor = b.inhoud_html(pad)
+        self.assertEqual(b.zet_afdruk(pad, afdruk), "bestand")
         self.assertEqual(b.lees_afdruk(pad), afdruk)
-        self.assertEqual(b.sha256(pad), voor, "een pdf blijft byte voor byte gelijk")
+        with open(pad, "rb") as f:
+            self.assertTrue(f.read().startswith(voor), "alleen toegevoegd: de bestaande bytes blijven gelijk")
+        self.assertEqual(b.inhoud_html(pad), tekst_voor, "de tekst verandert niet")
+        # Een kopie zonder attributen (zoals op een WebDAV-schijf) wordt herkend aan de afdruk in het bestand.
+        kopie = os.path.join(self.map, "kopie-zonder-attributen.pdf")
+        with open(pad, "rb") as van, open(kopie, "wb") as naar:
+            naar.write(van.read())
+        self.assertEqual(b.lees_afdruk(kopie), afdruk)
+        # Nogmaals schrijven (nieuwe versie): de nieuwste afdruk telt.
+        afdruk2 = dict(afdruk, versie=2)
+        b.zet_afdruk(kopie, afdruk2)
+        self.assertEqual(b.lees_afdruk(kopie), afdruk2)
+        # LibreOffice opent de pdf nog (Draw).
+        doc = self.desktop.loadComponentFromURL(uno.systemPathToFileUrl(kopie), "_blank", 0, (p("Hidden", True),))
+        self.assertIsNotNone(doc)
+        doc.close(True)
 
     def test_standaardeigenschappen_schrijven_en_libreoffice_leest_ze(self):
         for ext in ("docx", "odt"):

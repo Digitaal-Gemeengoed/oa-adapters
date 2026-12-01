@@ -37,6 +37,8 @@ def context():
         os.makedirs(OPSLAG, exist_ok=True)
         beheer = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(OPSLAG, "data"), base_cache_directory=os.path.join(OPSLAG, "cache"))
         _context = WebKit2.WebContext.new_with_website_data_manager(beheer)
+        # Na een update van de server meteen de nieuwe pagina, geen oude uit de cache.
+        _context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
         _context.get_cookie_manager().set_persistent_storage(os.path.join(OPSLAG, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
         if os.environ.get("OA_PROEF_TLS_NEGEREN") == "ja":
             beheer.set_tls_errors_policy(WebKit2.TLSErrorsPolicy.IGNORE)
@@ -104,6 +106,10 @@ class Paneelweergave:
             return
         nummer = v.get("id")
         methode, pad, lichaam = str(v.get("methode", "GET")), str(v.get("pad", "/")), v.get("lichaam")
+        if hasattr(self.brug, "vraag_async"):
+            # In Nemo: de brug draait in een eigen proces en antwoordt via de gebeurtenislus.
+            self.brug.vraag_async(methode, pad, lichaam, lambda status, uit: self._antwoord(nummer, status, uit))
+            return
 
         def werk():
             status, uit = self.brug.antwoord(methode, pad, lichaam)

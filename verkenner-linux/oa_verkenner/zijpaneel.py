@@ -20,6 +20,8 @@ venster, zoals voorheen.
 
 import json
 import os
+import secrets
+import sys
 import weakref
 
 import gi
@@ -32,8 +34,104 @@ from oa_verkenner import bestanden as b  # noqa: E402
 
 INSTELLING = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "oa-verkenner", "nemo.json")
 SNELTOETS = "<Control><Alt>a"
+
+# Pad → adres zoals Nemo het bestand kent (dav://… voor een gekoppelde schijf; het pad is dan
+# het gvfs-pad). Gevuld door de uitbreiding bij het tonen van bestanden; nodig om Nemo het
+# juiste bestand opnieuw te laten lezen.
+ADRES = {}
 BREEDTE = 400  # standaardbreedte van het paneel
 KLEINST = 300
+
+
+class BrugProces:
+    """De brug in een eigen proces (oa_verkenner.hulp), asynchroon vanuit Nemo.
+
+    Zelfde gebruik als Brug voor de webweergave (sleutel, module, zet_selectie),
+    maar vragen gaan met vraag_async: geen Python-threads in Nemo.
+    """
+
+    def __init__(self, bij_wijziging=None):
+        self.sleutel = secrets.token_urlsafe(32)
+        self.module = None
+        self.bij_wijziging = bij_wijziging
+        self._wacht = {}
+        self._nummer = 0
+        self._selectie = ([], None)
+        self._proces = None
+        self._start()
+
+    def _start(self):
+        lib = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        python = sys.executable if sys.executable and os.path.basename(sys.executable).startswith("python") else "python3"
+        code = "import sys; sys.path.insert(0, sys.argv[1]); from oa_verkenner.hulp import main; sys.exit(main())"
+        self._proces = Gio.Subprocess.new([python, "-c", code, lib], Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE)
+        self._in = self._proces.get_stdin_pipe()
+        self._uit = Gio.DataInputStream.new(self._proces.get_stdout_pipe())
+        self._lees()
+        if self._selectie[0]:
+            self._stuur({"soort": "selectie", "paden": self._selectie[0], "module": self._selectie[1]})
+
+    def _lees(self):
+        proces = self._proces
+        self._uit.read_line_async(GLib.PRIORITY_DEFAULT, None, self._regel, proces)
+
+    def _regel(self, stroom, resultaat, proces):
+        try:
+            regel, _n = stroom.read_line_finish_utf8(resultaat)
+        except GLib.Error:
+            regel = None
+        if regel is None:
+            # Het hulpproces is gestopt: openstaande vragen beantwoorden, bij de volgende vraag opnieuw starten.
+            if proces is self._proces:
+                self._proces = None
+                for klaar in list(self._wacht.values()):
+                    klaar(500, {"fout": "intern", "melding": "De assistent op deze computer is gestopt; probeer het opnieuw."})
+                self._wacht.clear()
+            return
+        try:
+            b = json.loads(regel)
+        except ValueError:
+            b = {}
+        if "gewijzigd" in b:
+            if self.bij_wijziging:
+                self.bij_wijziging(b["gewijzigd"])
+        else:
+            klaar = self._wacht.pop(b.get("id"), None)
+            if klaar:
+                klaar(b.get("status", 500), b.get("lichaam") or {})
+        self._lees()
+
+    def _stuur(self, bericht, klaar=None):
+        if self._proces is None:
+            self._start()
+        self._nummer += 1
+        bericht["id"] = self._nummer
+        if klaar:
+            self._wacht[self._nummer] = klaar
+        data = (json.dumps(bericht, ensure_ascii=False) + "\n").encode("utf-8")
+        try:
+            self._in.write_all(data, None)
+        except GLib.Error:
+            self._wacht.pop(self._nummer, None)
+            self._proces = None
+            if klaar:
+                klaar(500, {"fout": "intern", "melding": "De assistent op deze computer reageert niet; probeer het opnieuw."})
+
+    def zet_selectie(self, paden, module=None):
+        self.module = module
+        self._selectie = (list(paden), module)
+        self._stuur({"soort": "selectie", "paden": list(paden), "module": module})
+
+    def vraag_async(self, methode, pad, lichaam, klaar):
+        self._stuur({"soort": "vraag", "methode": methode, "pad": pad, "lichaam": lichaam}, klaar)
+
+    def stop(self):
+        if self._proces is not None:
+            try:
+                self._in.close(None)
+            except GLib.Error:
+                pass
+            self._proces = None
 
 
 def lees_instelling():
@@ -174,13 +272,12 @@ class Zijpaneel:
 
     def _maak_paneel(self):
         from oa_verkenner import instellingen
-        from oa_verkenner.brug import Brug
         from oa_verkenner.web import Paneelweergave
 
         basis = instellingen()["basis"]
         if not basis:
             raise RuntimeError("Het adres van de Office Assistent ontbreekt (instellingen.json).")
-        self.brug = Brug(bij_wijziging=self._bestand_gewijzigd, ingebed=True)
+        self.brug = BrugProces(bij_wijziging=self._bestand_gewijzigd)
         self.paneel = Paneelweergave(basis, self.brug)
         self.paneel.web.set_size_request(KLEINST, -1)
         self.rechts.pack_start(self.paneel.web, True, True, 0)
@@ -311,7 +408,8 @@ class Zijpaneel:
                         uri = f.get_uri() if f is not None else None
                     except Exception:  # noqa: BLE001
                         uri = None
-                    if uri and uri.startswith("file://"):
+                    if uri:
+                        # Ook davs:// en dergelijke: gvfs geeft er een pad voor.
                         paden.append(Gio.File.new_for_uri(uri).get_path())
             elif map_:
                 acc = w.get_accessible()
@@ -345,9 +443,9 @@ class Zijpaneel:
     # -- overig ----------------------------------------------------------------
 
     def _bestand_gewijzigd(self, pad):
-        # Uit een thread van de brug: Nemo de emblemen en kolommen opnieuw laten lezen.
-        GLib.idle_add(_ververs_in_nemo, pad)
-        GLib.idle_add(self._meld_later)
+        # Bericht van het hulpproces: Nemo de emblemen en kolommen opnieuw laten lezen.
+        _ververs_in_nemo(pad)
+        self._meld_later()
 
     def _meld_later(self):
         if self._melden:
@@ -369,6 +467,8 @@ class Zijpaneel:
         return False
 
     def _weg(self, *_a):
+        if self.brug is not None:
+            self.brug.stop()
         if self._zoeker:
             GLib.source_remove(self._zoeker)
             self._zoeker = None
@@ -380,7 +480,8 @@ def _ververs_in_nemo(pad):
         gi.require_version("Nemo", "3.0")
         from gi.repository import Nemo
 
-        Nemo.FileInfo.create_for_uri(Gio.File.new_for_path(pad).get_uri()).invalidate_extension_info()
+        uri = ADRES.get(pad) or Gio.File.new_for_path(pad).get_uri()
+        Nemo.FileInfo.create_for_uri(uri).invalidate_extension_info()
     except Exception:  # noqa: BLE001
         pass
     return False

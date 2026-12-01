@@ -55,9 +55,7 @@ async function start() {
     document.getElementById("uitleg")!.hidden = false;
     return;
   }
-  if (!(await zorgVoorInlog())) return;
-  brug = new Brug(s.sleutel);
-  module = s.module;
+  // Meteen luisteren: een nieuwe selectie tijdens het inloggen of laden mag niet verloren gaan.
   window.addEventListener("oa-verkenner-selectie", (e) => {
     const m = (e as CustomEvent<{ module?: string }>).detail?.module;
     const nieuweModule = isModule(m) ? m : undefined;
@@ -66,9 +64,33 @@ async function start() {
       module = nieuweModule;
       gekozen = "";
     }
-    void laad(Boolean(nieuweModule));
+    if (brug) void laadVolgend(Boolean(nieuweModule));
   });
-  await laad();
+  module = s.module;
+  if (!(await zorgVoorInlog())) return;
+  brug = new Brug(s.sleutel);
+  await laadVolgend(true);
+}
+
+/** Eén laadbeurt tegelijk; komt er intussen een nieuwe selectie, dan daarna nog één. */
+let bezig = false;
+let nogmaals: boolean | null = null;
+async function laadVolgend(opnieuw: boolean) {
+  if (bezig) {
+    nogmaals = (nogmaals ?? false) || opnieuw;
+    return;
+  }
+  bezig = true;
+  try {
+    await laad(opnieuw);
+  } finally {
+    bezig = false;
+    if (nogmaals !== null) {
+      const o = nogmaals;
+      nogmaals = null;
+      void laadVolgend(o);
+    }
+  }
 }
 
 async function laad(opnieuw = true) {
@@ -256,7 +278,7 @@ async function toonBatch(nieuw: BestandInfo[]) {
         ? { soort: "waarschuwing", tekst: `${gelukt} van ${nieuw.length} vastgelegd. Niet gelukt: ${fouten.join("; ")}` }
         : { soort: "succes", tekst: `${gelukt} ${gelukt === 1 ? "bestand" : "bestanden"} vastgelegd als ${type.titel || type.naam}. Vul per stuk aan wat nog ontbreekt.` },
     );
-    await laad();
+    await laadVolgend(true);
   };
 }
 

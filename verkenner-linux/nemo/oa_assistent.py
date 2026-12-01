@@ -43,9 +43,11 @@ EMBLEEM = {"platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrende
 
 
 def _pad(bestand):
-    """Het lokale pad, of None (niet lokaal, of een map)."""
-    if bestand.get_uri_scheme() != "file":
-        return None
+    """Het pad op deze computer, of None.
+
+    Ook voor een gekoppelde netwerkschijf (davs://, smb:// …): gvfs geeft die een
+    pad onder /run/user/…/gvfs/, zolang gvfs-fuse draait (standaard in Linux Mint).
+    """
     loc = bestand.get_location()
     return loc.get_path() if loc else None
 
@@ -160,9 +162,18 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
     def update_file_info(self, bestand):
         pad = _pad(bestand)
         k = {}
-        if _relevant(pad):
+        afstand = bool(pad) and b.op_afstand(pad)
+        if afstand:
             try:
-                k = b.lees_kenmerken(pad)
+                from oa_verkenner.zijpaneel import ADRES
+
+                ADRES[pad] = bestand.get_uri()
+            except Exception:  # noqa: BLE001
+                pass
+        # Op een netwerkschijf: niets openen of opvragen, alleen wat de assistent al weet.
+        if (afstand and not bestand.is_directory() and b.soort(pad) != "overig") or (not afstand and _relevant(pad)):
+            try:
+                k = b.lees_kenmerken(pad, met_afdruk=not afstand)
             except Exception:  # noqa: BLE001 — een kapot bestand mag Nemo niet hinderen
                 k = {}
         if k.get("identificatie"):
@@ -241,8 +252,6 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
     # -- Balk boven de bestandslijst -----------------------------------------
 
     def get_widget(self, uri, window):
-        if not uri.startswith("file://"):
-            return None
         from gi.repository import Gio
 
         pad = Gio.File.new_for_uri(uri).get_path()
@@ -278,6 +287,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
         def tel():
             # Buiten de hoofdthread: een grote map tellen mag Nemo niet ophouden.
             totaal = vast = 0
+            afstand = b.op_afstand(pad)
             try:
                 for naam in os.listdir(pad):
                     q = os.path.join(pad, naam)
@@ -285,7 +295,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
                         continue
                     totaal += 1
                     try:
-                        if b.lees_kenmerken(q).get("identificatie"):
+                        if b.lees_kenmerken(q, met_afdruk=not afstand).get("identificatie"):
                             vast += 1
                     except Exception:  # noqa: BLE001
                         pass
