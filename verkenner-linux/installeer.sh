@@ -65,6 +65,8 @@ sed -e "s#@LIB@#$LIB#g" -e "s#@BIN@#$BIN#g" "$HIER/nemo/oa_assistent.py" > "$DAT
 ok "Uitbreiding voor Nemo"
 
 cp "$HIER"/iconen/emblem-oa-*.svg "$DATA/icons/hicolor/scalable/emblems/"
+# De tekentjes achter de naam in de lijstweergave (zoals in de demo).
+cp "$HIER"/iconen/oa-teken-*.svg "$DATA/icons/hicolor/scalable/emblems/"
 cp "$HIER/iconen/oa-verkenner.svg" "$DATA/icons/hicolor/scalable/apps/"
 # Pictogrammen voor mappen die in het platform een dossier of zaak zijn (zoals in de demo).
 cp "$HIER"/iconen/oa-map-*.svg "$DATA/icons/hicolor/scalable/places/"

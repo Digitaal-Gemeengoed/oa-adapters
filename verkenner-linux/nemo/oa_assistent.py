@@ -38,6 +38,11 @@ if LIB not in sys.path:
 from oa_verkenner import bestanden as b  # noqa: E402
 from oa_verkenner import instellingen  # noqa: E402
 
+try:  # Tekentjes achter de naam in de lijstweergave (alleen Nemo); lukt het niet, dan blijft alles verder werken.
+    from oa_verkenner import tekentjes  # noqa: E402
+except Exception:  # noqa: BLE001
+    tekentjes = None
+
 PROGRAMMA = os.environ.get("OA_VERKENNER_PROGRAMMA") or ("@BIN@/oa-verkenner" if not "@BIN@".startswith("@") else os.path.join(os.path.expanduser("~"), ".local", "bin", "oa-verkenner"))
 EMBLEEM = {
     "platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk",
@@ -235,11 +240,17 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
             # In het platform vernietigd of overgebracht: deze kopie hoort er niet meer.
             bestand.add_emblem(EMBLEEM["vernietigd"])
         elif k.get("identificatie"):
-            # Nemo toont maar een paar emblemen: het belangrijkste eerst.
-            for soort in ("legalHold", "voorstellen", "vergrendeld", "onvolledig", "vertrouwelijk", "bewaartermijn", "persoonlijk", "geanonimiseerd"):
+            # Op het pictogram alleen het belangrijkste (ook voor de pictogramweergave); de rest staat als tekentjes achter de naam.
+            for soort in ("legalHold", "vergrendeld", "persoonlijk"):
                 if k.get(soort):
                     bestand.add_emblem(EMBLEEM[soort])
+            if not tekentjes:
+                for soort in ("voorstellen", "onvolledig", "vertrouwelijk", "bewaartermijn", "geanonimiseerd"):
+                    if k.get(soort):
+                        bestand.add_emblem(EMBLEEM[soort])
             bestand.add_emblem(EMBLEEM["platform"])
+        if tekentjes:
+            tekentjes.onthoud(bestand.get_uri(), k, wie)
         bestand.add_string_attribute("oa_objecttype", k.get("objecttype") or "")
         bestand.add_string_attribute("oa_status", _status(k))
         bestand.add_string_attribute("oa_lock", _lock(k, wie))
@@ -319,6 +330,11 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
     def get_widget(self, uri, window):
         from gi.repository import Gio
 
+        if tekentjes:
+            try:
+                tekentjes.volg(window)
+            except Exception:  # noqa: BLE001
+                pass
         pad = Gio.File.new_for_uri(uri).get_path()
         if not pad or not os.path.isdir(pad):
             return None

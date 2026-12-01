@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.32.0 — 2026-12-01
+
+- **Verkenner 0.8.0: tekentjes achter de naam, zoals in de demo (alleen Nemo).** In de lijstweergave staan in de naamkolom kleine tekentjes in de kleuren van de demo: vertrouwelijk, in gebruik, wijzigingsvoorstel, legal hold, onder bewaartermijn, vergrendeld, persoonlijk, nog metadateren. Boven een tekentje zegt een tooltip wat het betekent. De uitbreiding voegt ze toe aan de GtkTreeView van Nemo; bij het tekenen wordt niets gelezen (de kenmerken komen van het lezen per bestand).
+- Op het pictogram blijven alleen de belangrijkste emblemen (in het platform, legal hold, vergrendeld, persoonlijk, in gebruik, vernietigd), ook voor de pictogramweergave, waar tekentjes niet kunnen.
+
 ## 0.31.0 — 2026-12-01
 
 - **Verkenner 0.7.0: kolommen en pictogrammen zoals in de demo.** Nieuwe kolom **Lock**: wat het object vastzet (*in gebruik door …* als een kantoorprogramma het open heeft, *vergrendeld*, *legal hold*, *bewaartermijn*). Kolom **Status (OA)**: de status als het object die heeft (in bewerking, definitief, lopend, afgesloten), anders zakelijk, persoonlijk of nog metadateren. Verder **Kenmerk** (zaaknummer, dossierkenmerk) en **Gewijzigd door (OA)**; *Bewaren tot* heet nu **Bewaring**; de classificatie kort (*11.1.6 Verleend*).
