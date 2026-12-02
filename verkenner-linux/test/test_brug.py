@@ -187,3 +187,52 @@ class HulpTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ZoekTest(unittest.TestCase):
+    """Zoeken op naam (OA-ontwerp woo, fase 3): in de eigen map en de gekoppelde schijven."""
+
+    def setUp(self):
+        self.map = tempfile.mkdtemp()
+        self.oud_home = os.environ.get("HOME")
+        os.environ["HOME"] = self.map
+        for pad in ("Houtplein/Projectplan Houtplein.txt", "Houtplein/concept Houtplein.txt", "Houtplein/foto.jpg", "diep/a/b/Advies Houtplein bomen.txt", ".verborgen/Houtplein.txt", "Overig.txt"):
+            vol = os.path.join(self.map, pad)
+            os.makedirs(os.path.dirname(vol), exist_ok=True)
+            with open(vol, "w") as f:
+                f.write("x")
+        self.brug = Brug()
+
+    def tearDown(self):
+        if self.oud_home is not None:
+            os.environ["HOME"] = self.oud_home
+        shutil.rmtree(self.map, ignore_errors=True)
+
+    def zoek(self, query):
+        with mock.patch.object(brugmodule.b, "zoekwortels", return_value=[("Mijn bestanden", self.map)]):
+            s, l = self.brug.antwoord("get", "/zoek?" + query, None)
+        self.assertEqual(s, 200, l)
+        return l
+
+    def test_op_naam_met_uitsluiten_ook_dieper(self):
+        l = self.zoek("woord=houtplein&niet=concept")
+        namen = sorted(x["naam"] for x in l["bestanden"])
+        # De map Houtplein zelf, het plan en het advies (dieper); niet het concept, de foto of wat verborgen is.
+        self.assertEqual(namen, ["Advies Houtplein bomen.txt", "Houtplein", "Projectplan Houtplein.txt"])
+        self.assertTrue(l["compleet"])
+        self.assertTrue(all(x["schijf"] == "Mijn bestanden" for x in l["bestanden"]))
+
+    def test_gevonden_bestand_is_aan_te_wijzen(self):
+        l = self.zoek("woord=projectplan")
+        k = l["bestanden"][0]["id"]
+        s, d = self.brug.antwoord("get", "/bestand/%s" % k, None)
+        self.assertEqual(s, 200, d)
+        self.assertEqual(d["naam"], "Projectplan Houtplein.txt")
+        s, d = self.brug.antwoord("get", "/bestand/%s/inhoud" % k, None)
+        self.assertEqual(s, 200, d)
+
+    def test_zonder_woorden_niets_en_begrensd(self):
+        self.assertEqual(self.zoek("woord=")["bestanden"], [])
+        l = self.zoek("woord=houtplein&max=1")
+        self.assertEqual(len(l["bestanden"]), 1)
+        self.assertFalse(l["compleet"])

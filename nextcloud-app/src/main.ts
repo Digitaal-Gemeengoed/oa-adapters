@@ -73,7 +73,36 @@ const PROPS = `<?xml version="1.0"?>
 async function propfind(bron: string, diepte: 0 | 1): Promise<Bekend[]> {
   const r = await fetch(bron, { method: "PROPFIND", headers: koppen({ Depth: String(diepte), "Content-Type": "application/xml" }), body: PROPS });
   if (!r.ok) throw fout(r.status, "De map of het bestand kon niet worden gelezen");
-  const d = new DOMParser().parseFromString(await r.text(), "application/xml");
+  return leesMultistatus(await r.text());
+}
+
+const xmlTekst = (w: string) => w.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * Op naam zoeken in alle bestanden van de medewerker (WebDAV SEARCH, de
+ * zoekfunctie van Nextcloud): elk woord moet in de naam staan. Uitsluiten
+ * doet de pagina daarna. Nextcloud geeft alleen wat de medewerker mag zien.
+ */
+async function zoekOpNaam(woorden: string[], maximaal: number): Promise<Bekend[]> {
+  const voorwaarden = woorden.map((w) => `<d:like><d:prop><d:displayname/></d:prop><d:literal>%${xmlTekst(w.replace(/[%_]/g, ""))}%</d:literal></d:like>`);
+  const waar = voorwaarden.length === 1 ? voorwaarden[0] : `<d:and>${voorwaarden.join("")}</d:and>`;
+  const uid = encodeURIComponent(getCurrentUser()?.uid ?? "");
+  const body = `<?xml version="1.0"?>
+<d:searchrequest xmlns:d="DAV:" xmlns:oc="${OC}" xmlns:nc="${NC}"><d:basicsearch>
+<d:select><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><oc:fileid/><oc:permissions/><oc:size/><nc:metadata-oa-afdruk/><nc:metadata-oa-kenmerken/></d:prop></d:select>
+<d:from><d:scope><d:href>/files/${uid}</d:href><d:depth>infinity</d:depth></d:scope></d:from>
+<d:where>${waar}</d:where>
+<d:orderby><d:order><d:prop><d:getlastmodified/></d:prop><d:descending/></d:order></d:orderby>
+<d:limit><d:nresults>${maximaal}</d:nresults></d:limit>
+</d:basicsearch></d:searchrequest>`;
+  const wortel = `${location.origin}${(window as unknown as { OC?: { webroot?: string } }).OC?.webroot ?? ""}/remote.php/dav/`;
+  const r = await fetch(wortel, { method: "SEARCH", headers: koppen({ "Content-Type": "text/xml" }), body });
+  if (!r.ok) throw fout(r.status, "Zoeken in Nextcloud lukte niet");
+  return leesMultistatus(await r.text());
+}
+
+function leesMultistatus(tekst: string): Bekend[] {
+  const d = new DOMParser().parseFromString(tekst, "application/xml");
   const wortel = davWortel();
   const uit: Bekend[] = [];
   for (const resp of Array.from(d.getElementsByTagNameNS(DAV, "response"))) {
@@ -222,6 +251,13 @@ const bron = {
   },
   async openen(id: string) {
     naarBestand(item(id), true);
+  },
+  async zoek(woorden: string[], niet: string[], maximaal: number) {
+    const max = Math.min(Math.max(Number(maximaal) || 50, 1), 200);
+    const gevonden = await zoekOpNaam(woorden.map((w) => String(w).toLowerCase()).filter(Boolean).slice(0, 10), max + 1);
+    const uit = niet.map((w) => String(w).toLowerCase()).filter(Boolean);
+    const items = gevonden.filter((i) => (i.isMap || LEESBAAR.test(i.naam)) && !uit.some((w) => i.naam.toLowerCase().includes(w)));
+    return { items: items.slice(0, max).map(zonderBron), compleet: gevonden.length <= max };
   },
 };
 

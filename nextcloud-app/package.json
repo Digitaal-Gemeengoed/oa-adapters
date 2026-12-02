@@ -1,7 +1,7 @@
 {
   "name": "oa-nextcloud-app",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "De Office Assistent in Nextcloud (Bestanden): de bundel js/ wordt meegeleverd, zoals bij Nextcloud-apps gebruikelijk.",
   "scripts": {

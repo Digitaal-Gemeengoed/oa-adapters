@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.38.0 — 2026-12-02
+
+- Verkenner (Nemo 0.9.0, Windows 0.2.0): de brug zoekt op naam in de eigen map en op de gekoppelde schijven (`GET /zoek`), begrensd in tijd en aantal. De module Zoeken staat erbij.
+- Nextcloud-app 0.1.2: zoeken in de bestanden van de medewerker via WebDAV SEARCH. De module Zoeken staat erbij.
+
 ## 0.37.0 — 2026-12-02
 
 - Verkenner en Nextcloud: de stukken van een Woo-dossier lakken en beoordelen in de module Workflow (oa-paneel 0.27.0).

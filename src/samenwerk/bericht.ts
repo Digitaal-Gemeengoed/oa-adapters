@@ -78,6 +78,9 @@ export class BerichtBron implements Bron {
   openen(id: string) {
     return this.vraag<void>("openen", id);
   }
+  zoek(woorden: string[], niet: string[], maximaal: number) {
+    return this.vraag<{ items: BronItem[]; compleet: boolean }>("zoek", woorden, niet, maximaal);
+  }
 }
 
 // ---------------------------------------------------------------------------

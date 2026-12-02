@@ -1433,3 +1433,75 @@ def _windows_mappictogram(map_, naam):
         ctypes.windll.kernel32.SetFileAttributesW(ctypes.c_wchar_p(map_), 0x1 if naam else 0x10)  # READONLY: de Verkenner leest desktop.ini; anders DIRECTORY
     except (OSError, AttributeError):
         pass
+
+
+# ---------------------------------------------------------------------------
+# Zoeken op naam (OA-ontwerp woo, fase 3)
+# ---------------------------------------------------------------------------
+
+_OVERSLAAN = {"node_modules", "__pycache__", "AppData", "Library", "snap", "venv", ".venv"}
+
+
+def zoekwortels():
+    """Waar de medewerker bestanden heeft: de eigen map en de gekoppelde schijven (gvfs, SMB, WebDAV; op Windows de stations)."""
+    wortels = [("Mijn bestanden", os.path.expanduser("~"))]
+    if WINDOWS:
+        import string
+
+        for letter in string.ascii_uppercase[3:]:
+            p = letter + ":\\"
+            if os.path.isdir(p):
+                wortels.append(("Station " + letter, p))
+        return wortels
+    gvfs = "/run/user/%d/gvfs" % os.getuid()
+    try:
+        for naam in sorted(os.listdir(gvfs)):
+            wortels.append((naam, os.path.join(gvfs, naam)))
+    except OSError:
+        pass
+    for punt, soort_ in _lees_koppelingen():
+        if soort_ in _OP_AFSTAND and not punt.startswith("/run/user/") and os.path.isdir(punt):
+            wortels.append((os.path.basename(punt) or punt, punt))
+    return wortels
+
+
+def zoek_namen(woorden, uitsluiten=(), wortels=None, maximaal=50, seconden=6.0, bestanden_max=40000, diepte_max=10):
+    """Bestanden (en mappen) waarvan de naam alle woorden bevat en geen van de uitsluitingen.
+    Begrensd in tijd en aantal: een netwerkschijf kan groot en traag zijn. Geeft (schijf, pad) en of het compleet was."""
+    import time
+
+    woorden = [w.lower() for w in woorden if w]
+    uitsluiten = [w.lower() for w in uitsluiten if w]
+    if not woorden:
+        return [], True
+    eind = time.monotonic() + seconden
+    gevonden, bezocht, compleet = [], 0, True
+    gezien = set()
+    for schijf, wortel in wortels if wortels is not None else zoekwortels():
+        stapel = [(wortel, 0)]
+        while stapel:
+            if time.monotonic() > eind or bezocht > bestanden_max or len(gevonden) >= maximaal:
+                return gevonden, False
+            map_, diepte = stapel.pop()
+            try:
+                inhoud = list(os.scandir(map_))
+            except OSError:
+                continue
+            for e in inhoud:
+                bezocht += 1
+                naam = e.name
+                if naam.startswith(".") or naam.startswith("~$") or naam in _OVERSLAAN:
+                    continue
+                try:
+                    is_map = e.is_dir(follow_symlinks=False)
+                except OSError:
+                    continue
+                laag = naam.lower()
+                if all(w in laag for w in woorden) and not any(w in laag for w in uitsluiten):
+                    echt = os.path.realpath(e.path)
+                    if echt not in gezien and (is_map or soort(e.path) != "overig"):
+                        gezien.add(echt)
+                        gevonden.append((schijf, e.path))
+                if is_map and diepte < diepte_max:
+                    stapel.append((e.path, diepte + 1))
+    return gevonden, compleet

@@ -47,6 +47,7 @@ class Brug:
     def __init__(self, bij_wijziging=None, ingebed=False):
         self.sleutel = secrets.token_urlsafe(32)
         self._bestanden = {}  # kenmerk → absoluut pad
+        self._gevonden = {}  # kenmerk → pad, uit de laatste zoekvraag (niet in de selectie)
         self._volgorde = []
         self._slot = threading.Lock()
         self.module = None
@@ -88,7 +89,7 @@ class Brug:
 
     def pad(self, kenmerk):
         with self._slot:
-            p = self._bestanden.get(kenmerk)
+            p = self._bestanden.get(kenmerk) or self._gevonden.get(kenmerk)
         if not p:
             raise b.Fout(404, "Dit bestand hoort niet (meer) bij de selectie. Kies het opnieuw in de verkenner.")
         b.controleer(p)
@@ -127,6 +128,48 @@ class Brug:
             "kenmerken": b.lees_kenmerken(p, met_afdruk=self._met_afdruk(p)),
             # Netwerkschijf: wacht er nog iets op terugzetten, of ging dat mis?
             "opslaan": b.opslaan_stand(p),
+        }
+
+    def zoek(self, q):
+        """Bestanden op de eigen en gekoppelde schijven waarvan de naam past (woord=… niet=…).
+        Wat gevonden is, kan het paneel daarna aanwijzen (tonen, openen, de afdruk lezen)."""
+        woorden = [w for w in q.get("woord", []) if w.strip()][:10]
+        niet = [w for w in q.get("niet", []) if w.strip()][:10]
+        try:
+            maximaal = max(1, min(int(q.get("max", ["50"])[0]), 200))
+        except ValueError:
+            maximaal = 50
+        gevonden, compleet = b.zoek_namen(woorden, niet, maximaal=maximaal)
+        uit = []
+        with self._slot:
+            bekend = {v: k for k, v in self._gevonden.items()}
+            bekend.update({v: k for k, v in self._bestanden.items()})
+            self._gevonden = {}
+            for schijf, p in gevonden:
+                k = bekend.get(p) or secrets.token_hex(8)
+                self._gevonden[k] = p
+                uit.append((schijf, k, p))
+        lijst = []
+        for schijf, k, p in uit:
+            # Op een netwerkschijf geen afdruk uit het bestand zelf lezen (dan gaat elk bestand over het netwerk).
+            d = self.beschrijving(k, p) if not b.op_afstand(p) else {**self._kort(k, p)}
+            d["schijf"] = schijf
+            lijst.append(d)
+        return {"bestanden": lijst, "compleet": compleet}
+
+    def _kort(self, k, p):
+        return {
+            "id": k,
+            "naam": os.path.basename(p) or p,
+            "map": os.path.dirname(p),
+            "soort": "map" if os.path.isdir(p) else b.soort(p),
+            "formaat": None if os.path.isdir(p) else b.formaat(p),
+            "grootte": 0,
+            "gewijzigd": 0,
+            "schrijfbaar": False,
+            "kanAfdruk": False,
+            "kenmerken": b.lees_kenmerken(p, met_afdruk=False),
+            "opslaan": None,
         }
 
     def _met_afdruk(self, p):
@@ -168,6 +211,8 @@ class Brug:
                 "ingebed": self.ingebed,
                 "bestanden": [self.beschrijving(k, p) for k, p in lijst],
             }
+        if delen == ["zoek"] and methode == "GET":
+            return self.zoek(parse_qs(u.query))
         if len(delen) >= 2 and delen[0] == "bestand":
             p = self.pad(delen[1])
             actie = delen[2] if len(delen) > 2 else ""

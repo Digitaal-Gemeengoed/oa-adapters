@@ -50,6 +50,8 @@ export interface Bron {
   verwijder(id: string): Promise<void>;
   tonen(id: string): Promise<void>;
   openen(id: string): Promise<void>;
+  /** Op naam zoeken in de bestanden van de medewerker (OA-ontwerp woo, fase 3); niet elke omgeving kan het. */
+  zoek?(woorden: string[], niet: string[], maximaal: number): Promise<{ items: BronItem[]; compleet: boolean }>;
 }
 
 type Antwoord = { status: number; lichaam: unknown };
@@ -59,6 +61,8 @@ const WACHT = 1500;
 
 export class BrugSamenwerk {
   private items = new Map<string, BronItem>();
+  /** Uit de laatste zoekvraag: aan te wijzen (tonen, openen, de afdruk) zonder bij de selectie te horen. */
+  private gevonden = new Map<string, BronItem>();
   private volgorde: string[] = [];
   private kopieen = new Map<string, Kopie>();
   private selectie: BronSelectie | null = null;
@@ -86,7 +90,7 @@ export class BrugSamenwerk {
   }
 
   private item(id: string): BronItem {
-    const i = this.items.get(id);
+    const i = this.items.get(id) ?? this.gevonden.get(id);
     if (!i) throw new b.BestandFout(404, "Dit bestand hoort niet (meer) bij de selectie. Kies het opnieuw.");
     return i;
   }
@@ -95,6 +99,17 @@ export class BrugSamenwerk {
     const u = new URL(adres, "http://brug");
     const delen = u.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (delen.length === 1 && delen[0] === "status" && methode === "GET") return this.status();
+    if (delen.length === 1 && delen[0] === "zoek" && methode === "GET") {
+      if (!this.bron.zoek) throw new b.BestandFout(501, "Zoeken in de bestanden kan in deze omgeving niet.");
+      const woorden = u.searchParams.getAll("woord").filter((w) => w.trim()).slice(0, 10);
+      const niet = u.searchParams.getAll("niet").filter((w) => w.trim()).slice(0, 10);
+      const max = Math.min(Math.max(Number(u.searchParams.get("max")) || 50, 1), 200);
+      if (!woorden.length) return { bestanden: [], compleet: true };
+      const r = await this.bron.zoek(woorden, niet, max);
+      this.gevonden = new Map(r.items.map((x) => [x.id, x]));
+      const programma = this.selectie?.programma.replace(/\s*\(.*\)$/, "").replace(/\s+[\d.]+$/, "") || "Samenwerkomgeving";
+      return { bestanden: await Promise.all(r.items.map(async (i) => ({ ...(await this.beschrijving(i, false)), schijf: programma }))), compleet: r.compleet };
+    }
     if (delen[0] !== "bestand" || !delen[1]) throw new b.BestandFout(404, `Onbekende vraag: ${methode} ${u.pathname}`);
     const id = delen[1];
     const i = this.item(id);

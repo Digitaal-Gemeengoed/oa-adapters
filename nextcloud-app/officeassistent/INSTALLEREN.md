@@ -2,7 +2,7 @@
 
 Voor de beheerder van een Nextcloud. De app zet de Office Assistent in **Bestanden**:
 
-- een tabblad **Assistent** in de zijbalk, met Overzicht, Objecten, Metadateren, Classificeren en Workflow (taken en termijnen, zoals bij een Woo-verzoek);
+- een tabblad **Assistent** in de zijbalk, met Overzicht, Objecten, Metadateren, Classificeren, Workflow (taken en termijnen, zoals bij een Woo-verzoek) en Zoeken (in het register en in de bestanden van de medewerker in Nextcloud);
 - het menu **Office Assistent** bij elk bestand en elke map;
 - tekentjes achter de naam (in het platform, vertrouwelijk, legal hold …);
 - het menu **Office Assistent** in de desktop- en mobiele clients.

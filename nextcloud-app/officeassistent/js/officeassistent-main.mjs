@@ -51,18 +51,18 @@ var p = class extends EventTarget {
 		return super.dispatchEvent(t);
 	}
 }, m = class extends p {};
-function h() {
+function ee() {
 	return i.registry ??= new m(), i.registry;
 }
 // node_modules/@nextcloud/files/dist/ui/actions/fileAction.mjs
-var g = Object.freeze({
+var h = Object.freeze({
 	DEFAULT: "default",
 	HIDDEN: "hidden"
 });
-function _(e) {
-	ee(e), i.fileActions ??= /* @__PURE__ */ new Map(), i.fileActions.has(e.id) ? o.error(`FileAction ${e.id} already registered`, { action: e }) : (i.fileActions.set(e.id, e), h().dispatchTypedEvent("register:action", new CustomEvent("register:action", { detail: e })));
+function g(e) {
+	te(e), i.fileActions ??= /* @__PURE__ */ new Map(), i.fileActions.has(e.id) ? o.error(`FileAction ${e.id} already registered`, { action: e }) : (i.fileActions.set(e.id, e), ee().dispatchTypedEvent("register:action", new CustomEvent("register:action", { detail: e })));
 }
-function ee(e) {
+function te(e) {
 	if (!e.id || typeof e.id != "string") throw Error("Invalid id");
 	if (!e.displayName || typeof e.displayName != "function") throw Error("Invalid displayName function");
 	if ("title" in e && typeof e.title != "function") throw Error("Invalid title function");
@@ -73,7 +73,7 @@ function ee(e) {
 	if ("order" in e && typeof e.order != "number") throw Error("Invalid order");
 	if (e.destructive !== void 0 && typeof e.destructive != "boolean") throw Error("Invalid destructive flag");
 	if ("parent" in e && typeof e.parent != "string") throw Error("Invalid parent");
-	if (e.default && !Object.values(g).includes(e.default)) throw Error("Invalid default");
+	if (e.default && !Object.values(h).includes(e.default)) throw Error("Invalid default");
 	if ("inline" in e && typeof e.inline != "function") throw Error("Invalid inline function");
 	if ("renderInline" in e && typeof e.renderInline != "function") throw Error("Invalid renderInline function");
 	if ("hotkey" in e && e.hotkey !== void 0) {
@@ -83,12 +83,12 @@ function ee(e) {
 	}
 }
 // node_modules/@nextcloud/files/dist/node/fileType.mjs
-var v = Object.freeze({
+var _ = Object.freeze({
 	Folder: "folder",
 	File: "file"
 });
 // node_modules/@nextcloud/initial-state/dist/index.js
-function y(e, t, n) {
+function v(e, t, n) {
 	let r = `#initial-state-${e}-${t}`;
 	if (window._nc_initial_state?.has(r)) return window._nc_initial_state.get(r);
 	window._nc_initial_state || (window._nc_initial_state = /* @__PURE__ */ new Map());
@@ -110,9 +110,9 @@ function y(e, t, n) {
 	}
 }
 // __vite-browser-external
-var te = /* @__PURE__ */ t(((e, t) => {
+var ne = /* @__PURE__ */ t(((e, t) => {
 	t.exports = {};
-})), b = /* @__PURE__ */ e((/* @__PURE__ */ t(((e, t, n) => {
+})), y = /* @__PURE__ */ e((/* @__PURE__ */ t(((e, t, n) => {
 	(function(e) {
 		e.parser = function(e, t) {
 			return new n(e, t);
@@ -154,7 +154,7 @@ var te = /* @__PURE__ */ t(((e, t) => {
 		function n(t, r) {
 			if (!(this instanceof n)) return new n(t, r);
 			var a = this;
-			i(a), a.q = a.c = "", a.bufferCheckPosition = e.MAX_BUFFER_LENGTH, a.encoding = null, a.opt = r || {}, a.opt.lowercase = a.opt.lowercase || a.opt.lowercasetags, a.looseCase = a.opt.lowercase ? "toLowerCase" : "toUpperCase", a.opt.maxEntityCount = a.opt.maxEntityCount || 512, a.opt.maxEntityDepth = a.opt.maxEntityDepth || 4, a.entityCount = a.entityDepth = 0, a.tags = [], a.closed = a.closedRoot = a.sawRoot = !1, a.tag = a.error = null, a.strict = !!t, a.noscript = !!(t || a.opt.noscript), a.state = C.BEGIN, a.strictEntities = a.opt.strictEntities, a.ENTITIES = a.strictEntities ? Object.create(e.XML_ENTITIES) : Object.create(e.ENTITIES), a.attribList = [], a.opt.xmlns && (a.ns = Object.create(h)), a.opt.unquotedAttributeValues === void 0 && (a.opt.unquotedAttributeValues = !t), a.trackPosition = a.opt.position !== !1, a.trackPosition && (a.position = a.line = a.column = 0), T(a, "onready");
+			i(a), a.q = a.c = "", a.bufferCheckPosition = e.MAX_BUFFER_LENGTH, a.encoding = null, a.opt = r || {}, a.opt.lowercase = a.opt.lowercase || a.opt.lowercasetags, a.looseCase = a.opt.lowercase ? "toLowerCase" : "toUpperCase", a.opt.maxEntityCount = a.opt.maxEntityCount || 512, a.opt.maxEntityDepth = a.opt.maxEntityDepth || 4, a.entityCount = a.entityDepth = 0, a.tags = [], a.closed = a.closedRoot = a.sawRoot = !1, a.tag = a.error = null, a.strict = !!t, a.noscript = !!(t || a.opt.noscript), a.state = x.BEGIN, a.strictEntities = a.opt.strictEntities, a.ENTITIES = a.strictEntities ? Object.create(e.XML_ENTITIES) : Object.create(e.ENTITIES), a.attribList = [], a.opt.xmlns && (a.ns = Object.create(ee)), a.opt.unquotedAttributeValues === void 0 && (a.opt.unquotedAttributeValues = !t), a.trackPosition = a.opt.position !== !1, a.trackPosition && (a.position = a.line = a.column = 0), C(a, "onready");
 		}
 		Object.create || (Object.create = function(e) {
 			function t() {}
@@ -169,15 +169,15 @@ var te = /* @__PURE__ */ t(((e, t) => {
 				var s = n[t[a]].length;
 				if (s > r) switch (t[a]) {
 					case "textNode":
-						k(n);
+						D(n);
 						break;
 					case "cdata":
-						O(n, "oncdata", n.cdata), n.cdata = "";
+						E(n, "oncdata", n.cdata), n.cdata = "";
 						break;
 					case "script":
-						O(n, "onscript", n.script), n.script = "";
+						E(n, "onscript", n.script), n.script = "";
 						break;
-					default: j(n, "Max buffer length exceeded: " + t[a]);
+					default: k(n, "Max buffer length exceeded: " + t[a]);
 				}
 				i = Math.max(i, s);
 			}
@@ -187,13 +187,13 @@ var te = /* @__PURE__ */ t(((e, t) => {
 			for (var n = 0, r = t.length; n < r; n++) e[t[n]] = "";
 		}
 		function a(e) {
-			k(e), e.cdata !== "" && (O(e, "oncdata", e.cdata), e.cdata = ""), e.script !== "" && (O(e, "onscript", e.script), e.script = "");
+			D(e), e.cdata !== "" && (E(e, "oncdata", e.cdata), e.cdata = ""), e.script !== "" && (E(e, "onscript", e.script), e.script = "");
 		}
 		n.prototype = {
 			end: function() {
-				M(this);
+				A(this);
 			},
-			write: U,
+			write: V,
 			resume: function() {
 				return this.error = null, this;
 			},
@@ -206,7 +206,7 @@ var te = /* @__PURE__ */ t(((e, t) => {
 		};
 		var o;
 		try {
-			o = te().Stream;
+			o = ne().Stream;
 		} catch {
 			o = function() {};
 		}
@@ -276,63 +276,63 @@ var te = /* @__PURE__ */ t(((e, t) => {
 				t.splice(0, 0, e), n.emit.apply(n, t);
 			}), o.prototype.on.call(n, e, t);
 		};
-		var d = /^\[CDATA\[$/i, f = /^DOCTYPE$/i, p = "http://www.w3.org/XML/1998/namespace", m = "http://www.w3.org/2000/xmlns/", h = {
+		var d = /^\[CDATA\[$/i, f = /^DOCTYPE$/i, p = "http://www.w3.org/XML/1998/namespace", m = "http://www.w3.org/2000/xmlns/", ee = {
 			xml: p,
 			xmlns: m
-		}, g = /[:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]/, _ = /[:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u00B7\u0300-\u036F\u203F-\u2040.\d-]/, ee = /[#:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]/, v = /[#:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u00B7\u0300-\u036F\u203F-\u2040.\d-]/;
-		function y(e) {
+		}, h = /[:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]/, g = /[:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u00B7\u0300-\u036F\u203F-\u2040.\d-]/, te = /[#:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]/, _ = /[#:_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u00B7\u0300-\u036F\u203F-\u2040.\d-]/;
+		function v(e) {
 			return e === " " || e === "\n" || e === "\r" || e === "	";
 		}
-		function b(e) {
+		function y(e) {
 			return e === "\"" || e === "'";
 		}
-		function ne(e) {
-			return e === ">" || y(e);
+		function re(e) {
+			return e === ">" || v(e);
 		}
-		function x(e, t) {
+		function b(e, t) {
 			return e.test(t);
 		}
-		function S(e, t) {
-			return !x(e, t);
+		function ie(e, t) {
+			return !b(e, t);
 		}
-		var C = 0;
-		for (var w in e.STATE = {
-			BEGIN: C++,
-			BEGIN_WHITESPACE: C++,
-			TEXT: C++,
-			TEXT_ENTITY: C++,
-			OPEN_WAKA: C++,
-			SGML_DECL: C++,
-			SGML_DECL_QUOTED: C++,
-			DOCTYPE: C++,
-			DOCTYPE_QUOTED: C++,
-			DOCTYPE_DTD: C++,
-			DOCTYPE_DTD_QUOTED: C++,
-			COMMENT_STARTING: C++,
-			COMMENT: C++,
-			COMMENT_ENDING: C++,
-			COMMENT_ENDED: C++,
-			CDATA: C++,
-			CDATA_ENDING: C++,
-			CDATA_ENDING_2: C++,
-			PROC_INST: C++,
-			PROC_INST_BODY: C++,
-			PROC_INST_ENDING: C++,
-			OPEN_TAG: C++,
-			OPEN_TAG_SLASH: C++,
-			ATTRIB: C++,
-			ATTRIB_NAME: C++,
-			ATTRIB_NAME_SAW_WHITE: C++,
-			ATTRIB_VALUE: C++,
-			ATTRIB_VALUE_QUOTED: C++,
-			ATTRIB_VALUE_CLOSED: C++,
-			ATTRIB_VALUE_UNQUOTED: C++,
-			ATTRIB_VALUE_ENTITY_Q: C++,
-			ATTRIB_VALUE_ENTITY_U: C++,
-			CLOSE_TAG: C++,
-			CLOSE_TAG_SAW_WHITE: C++,
-			SCRIPT: C++,
-			SCRIPT_ENDING: C++
+		var x = 0;
+		for (var S in e.STATE = {
+			BEGIN: x++,
+			BEGIN_WHITESPACE: x++,
+			TEXT: x++,
+			TEXT_ENTITY: x++,
+			OPEN_WAKA: x++,
+			SGML_DECL: x++,
+			SGML_DECL_QUOTED: x++,
+			DOCTYPE: x++,
+			DOCTYPE_QUOTED: x++,
+			DOCTYPE_DTD: x++,
+			DOCTYPE_DTD_QUOTED: x++,
+			COMMENT_STARTING: x++,
+			COMMENT: x++,
+			COMMENT_ENDING: x++,
+			COMMENT_ENDED: x++,
+			CDATA: x++,
+			CDATA_ENDING: x++,
+			CDATA_ENDING_2: x++,
+			PROC_INST: x++,
+			PROC_INST_BODY: x++,
+			PROC_INST_ENDING: x++,
+			OPEN_TAG: x++,
+			OPEN_TAG_SLASH: x++,
+			ATTRIB: x++,
+			ATTRIB_NAME: x++,
+			ATTRIB_NAME_SAW_WHITE: x++,
+			ATTRIB_VALUE: x++,
+			ATTRIB_VALUE_QUOTED: x++,
+			ATTRIB_VALUE_CLOSED: x++,
+			ATTRIB_VALUE_UNQUOTED: x++,
+			ATTRIB_VALUE_ENTITY_Q: x++,
+			ATTRIB_VALUE_ENTITY_U: x++,
+			CLOSE_TAG: x++,
+			CLOSE_TAG_SAW_WHITE: x++,
+			SCRIPT: x++,
+			SCRIPT_ENDING: x++
 		}, e.XML_ENTITIES = Object.assign(Object.create(null), {
 			amp: "&",
 			gt: ">",
@@ -596,324 +596,324 @@ var te = /* @__PURE__ */ t(((e, t) => {
 		}), Object.keys(e.ENTITIES).forEach(function(t) {
 			var n = e.ENTITIES[t], r = typeof n == "number" ? String.fromCharCode(n) : n;
 			e.ENTITIES[t] = r;
-		}), e.STATE) e.STATE[e.STATE[w]] = w;
-		C = e.STATE;
-		function T(e, t, n) {
+		}), e.STATE) e.STATE[e.STATE[S]] = S;
+		x = e.STATE;
+		function C(e, t, n) {
 			e[t] && e[t](n);
 		}
-		function E(e) {
+		function w(e) {
 			var t = e && e.match(/(?:^|\s)encoding\s*=\s*(['"])([^'"]+)\1/i);
 			return t ? t[2] : null;
 		}
-		function D(e) {
+		function T(e) {
 			return e ? e.toLowerCase().replace(/[^a-z0-9]/g, "") : null;
 		}
-		function re(e, t) {
-			let n = D(e), r = D(t);
+		function ae(e, t) {
+			let n = T(e), r = T(t);
 			return !n || !r ? !0 : r === "utf16" ? n === "utf16le" || n === "utf16be" : n === r;
 		}
-		function ie(e, t) {
+		function oe(e, t) {
 			if (e.strict && e.encoding && t && t.name === "xml") {
-				var n = E(t.body);
-				n && !re(e.encoding, n) && N(e, "XML declaration encoding " + n + " does not match detected stream encoding " + e.encoding.toUpperCase());
+				var n = w(t.body);
+				n && !ae(e.encoding, n) && j(e, "XML declaration encoding " + n + " does not match detected stream encoding " + e.encoding.toUpperCase());
 			}
 		}
-		function O(e, t, n) {
-			e.textNode && k(e), T(e, t, n);
+		function E(e, t, n) {
+			e.textNode && D(e), C(e, t, n);
 		}
-		function k(e) {
-			e.textNode = A(e.opt, e.textNode), e.textNode && T(e, "ontext", e.textNode), e.textNode = "";
+		function D(e) {
+			e.textNode = O(e.opt, e.textNode), e.textNode && C(e, "ontext", e.textNode), e.textNode = "";
 		}
-		function A(e, t) {
+		function O(e, t) {
 			return e.trim && (t = t.trim()), e.normalize && (t = t.replace(/\s+/g, " ")), t;
 		}
+		function k(e, t) {
+			return D(e), e.trackPosition && (t += "\nLine: " + e.line + "\nColumn: " + e.column + "\nChar: " + e.c), t = Error(t), e.error = t, C(e, "onerror", t), e;
+		}
+		function A(e) {
+			return e.sawRoot && !e.closedRoot && j(e, "Unclosed root tag"), e.state !== x.BEGIN && e.state !== x.BEGIN_WHITESPACE && e.state !== x.TEXT && k(e, "Unexpected end"), D(e), e.c = "", e.closed = !0, C(e, "onend"), n.call(e, e.strict, e.opt), e;
+		}
 		function j(e, t) {
-			return k(e), e.trackPosition && (t += "\nLine: " + e.line + "\nColumn: " + e.column + "\nChar: " + e.c), t = Error(t), e.error = t, T(e, "onerror", t), e;
+			if (typeof e != "object" || !(e instanceof n)) throw Error("bad call to strictFail");
+			e.strict && k(e, t);
 		}
 		function M(e) {
-			return e.sawRoot && !e.closedRoot && N(e, "Unclosed root tag"), e.state !== C.BEGIN && e.state !== C.BEGIN_WHITESPACE && e.state !== C.TEXT && j(e, "Unexpected end"), k(e), e.c = "", e.closed = !0, T(e, "onend"), n.call(e, e.strict, e.opt), e;
-		}
-		function N(e, t) {
-			if (typeof e != "object" || !(e instanceof n)) throw Error("bad call to strictFail");
-			e.strict && j(e, t);
-		}
-		function P(e) {
 			e.strict || (e.tagName = e.tagName[e.looseCase]());
 			var t = e.tags[e.tags.length - 1] || e, n = e.tag = {
 				name: e.tagName,
 				attributes: {}
 			};
-			e.opt.xmlns && (n.ns = t.ns), e.attribList.length = 0, O(e, "onopentagstart", n);
+			e.opt.xmlns && (n.ns = t.ns), e.attribList.length = 0, E(e, "onopentagstart", n);
 		}
-		function F(e, t) {
+		function N(e, t) {
 			var n = e.indexOf(":") < 0 ? ["", e] : e.split(":"), r = n[0], i = n[1];
 			return t && e === "xmlns" && (r = "xmlns", i = ""), {
 				prefix: r,
 				local: i
 			};
 		}
-		function I(e) {
+		function P(e) {
 			if (e.strict || (e.attribName = e.attribName[e.looseCase]()), e.attribList.indexOf(e.attribName) !== -1 || e.tag.attributes.hasOwnProperty(e.attribName)) e.attribName = e.attribValue = "";
 			else {
 				if (e.opt.xmlns) {
-					var t = F(e.attribName, !0), n = t.prefix, r = t.local;
+					var t = N(e.attribName, !0), n = t.prefix, r = t.local;
 					if (n === "xmlns") {
-						if (r === "xml" && e.attribValue !== p) N(e, "xml: prefix must be bound to " + p + "\nActual: " + e.attribValue);
-						else if (r === "xmlns" && e.attribValue !== m) N(e, "xmlns: prefix must be bound to " + m + "\nActual: " + e.attribValue);
+						if (r === "xml" && e.attribValue !== p) j(e, "xml: prefix must be bound to " + p + "\nActual: " + e.attribValue);
+						else if (r === "xmlns" && e.attribValue !== m) j(e, "xmlns: prefix must be bound to " + m + "\nActual: " + e.attribValue);
 						else {
 							var i = e.tag, a = e.tags[e.tags.length - 1] || e;
 							i.ns === a.ns && (i.ns = Object.create(a.ns)), i.ns[r] = e.attribValue;
 						}
 					}
 					e.attribList.push([e.attribName, e.attribValue]);
-				} else e.tag.attributes[e.attribName] = e.attribValue, O(e, "onattribute", {
+				} else e.tag.attributes[e.attribName] = e.attribValue, E(e, "onattribute", {
 					name: e.attribName,
 					value: e.attribValue
 				});
 				e.attribName = e.attribValue = "";
 			}
 		}
-		function L(e, t) {
+		function F(e, t) {
 			if (e.opt.xmlns) {
-				var n = e.tag, r = F(e.tagName);
-				n.prefix = r.prefix, n.local = r.local, n.uri = n.ns[r.prefix] || "", n.prefix && !n.uri && (N(e, "Unbound namespace prefix: " + JSON.stringify(e.tagName)), n.uri = r.prefix);
+				var n = e.tag, r = N(e.tagName);
+				n.prefix = r.prefix, n.local = r.local, n.uri = n.ns[r.prefix] || "", n.prefix && !n.uri && (j(e, "Unbound namespace prefix: " + JSON.stringify(e.tagName)), n.uri = r.prefix);
 				var i = e.tags[e.tags.length - 1] || e;
 				n.ns && i.ns !== n.ns && Object.keys(n.ns).forEach(function(t) {
-					O(e, "onopennamespace", {
+					E(e, "onopennamespace", {
 						prefix: t,
 						uri: n.ns[t]
 					});
 				});
 				for (var a = 0, o = e.attribList.length; a < o; a++) {
-					var s = e.attribList[a], c = s[0], l = s[1], u = F(c, !0), d = u.prefix, f = u.local, p = d === "" ? "" : n.ns[d] || "", m = {
+					var s = e.attribList[a], c = s[0], l = s[1], u = N(c, !0), d = u.prefix, f = u.local, p = d === "" ? "" : n.ns[d] || "", m = {
 						name: c,
 						value: l,
 						prefix: d,
 						local: f,
 						uri: p
 					};
-					d && d !== "xmlns" && !p && (N(e, "Unbound namespace prefix: " + JSON.stringify(d)), m.uri = d), e.tag.attributes[c] = m, O(e, "onattribute", m);
+					d && d !== "xmlns" && !p && (j(e, "Unbound namespace prefix: " + JSON.stringify(d)), m.uri = d), e.tag.attributes[c] = m, E(e, "onattribute", m);
 				}
 				e.attribList.length = 0;
 			}
-			e.tag.isSelfClosing = !!t, e.sawRoot = !0, e.tags.push(e.tag), O(e, "onopentag", e.tag), t || (e.state = !e.noscript && e.tagName.toLowerCase() === "script" ? C.SCRIPT : C.TEXT, e.tag = null, e.tagName = ""), e.attribName = e.attribValue = "", e.attribList.length = 0;
+			e.tag.isSelfClosing = !!t, e.sawRoot = !0, e.tags.push(e.tag), E(e, "onopentag", e.tag), t || (e.state = !e.noscript && e.tagName.toLowerCase() === "script" ? x.SCRIPT : x.TEXT, e.tag = null, e.tagName = ""), e.attribName = e.attribValue = "", e.attribList.length = 0;
 		}
-		function R(e) {
-			if (!e.tagName) N(e, "Weird empty close tag."), e.textNode += "</>", e.state = C.TEXT;
+		function I(e) {
+			if (!e.tagName) j(e, "Weird empty close tag."), e.textNode += "</>", e.state = x.TEXT;
 			else {
 				if (e.script) {
 					if (e.tagName !== "script") {
-						e.script += "</" + e.tagName + ">", e.tagName = "", e.state = C.SCRIPT;
+						e.script += "</" + e.tagName + ">", e.tagName = "", e.state = x.SCRIPT;
 						return;
 					}
-					O(e, "onscript", e.script), e.script = "";
+					E(e, "onscript", e.script), e.script = "";
 				}
 				var t = e.tags.length, n = e.tagName;
 				e.strict || (n = n[e.looseCase]());
-				for (var r = n; t-- && e.tags[t].name !== r;) N(e, "Unexpected close tag");
-				if (t < 0) N(e, "Unmatched closing tag: " + e.tagName), e.textNode += "</" + e.tagName + ">", e.state = C.TEXT;
+				for (var r = n; t-- && e.tags[t].name !== r;) j(e, "Unexpected close tag");
+				if (t < 0) j(e, "Unmatched closing tag: " + e.tagName), e.textNode += "</" + e.tagName + ">", e.state = x.TEXT;
 				else {
 					e.tagName = n;
 					for (var i = e.tags.length; i-- > t;) {
 						var a = e.tag = e.tags.pop();
-						e.tagName = e.tag.name, O(e, "onclosetag", e.tagName);
+						e.tagName = e.tag.name, E(e, "onclosetag", e.tagName);
 						var o = {};
 						for (var s in a.ns) o[s] = a.ns[s];
 						var c = e.tags[e.tags.length - 1] || e;
 						e.opt.xmlns && a.ns !== c.ns && Object.keys(a.ns).forEach(function(t) {
-							O(e, "onclosenamespace", {
+							E(e, "onclosenamespace", {
 								prefix: t,
 								uri: a.ns[t]
 							});
 						});
 					}
-					t === 0 && (e.closedRoot = !0), e.tagName = e.attribValue = e.attribName = "", e.attribList.length = 0, e.state = C.TEXT;
+					t === 0 && (e.closedRoot = !0), e.tagName = e.attribValue = e.attribName = "", e.attribList.length = 0, e.state = x.TEXT;
 				}
 			}
 		}
-		function z(e) {
+		function L(e) {
 			var t = e.entity, n = t.toLowerCase(), r, i = "";
-			return e.ENTITIES[t] ? e.ENTITIES[t] : e.ENTITIES[n] ? e.ENTITIES[n] : (t = n, t.charAt(0) === "#" && (t.charAt(1) === "x" ? (t = t.slice(2), r = parseInt(t, 16), i = r.toString(16)) : (t = t.slice(1), r = parseInt(t, 10), i = r.toString(10))), t = t.replace(/^0+/, ""), isNaN(r) || i.toLowerCase() !== t || r < 0 || r > 1114111 || !B(r) ? (N(e, "Invalid character entity"), "&" + e.entity + ";") : String.fromCodePoint(r));
+			return e.ENTITIES[t] ? e.ENTITIES[t] : e.ENTITIES[n] ? e.ENTITIES[n] : (t = n, t.charAt(0) === "#" && (t.charAt(1) === "x" ? (t = t.slice(2), r = parseInt(t, 16), i = r.toString(16)) : (t = t.slice(1), r = parseInt(t, 10), i = r.toString(10))), t = t.replace(/^0+/, ""), isNaN(r) || i.toLowerCase() !== t || r < 0 || r > 1114111 || !R(r) ? (j(e, "Invalid character entity"), "&" + e.entity + ";") : String.fromCodePoint(r));
 		}
-		function B(e) {
+		function R(e) {
 			return e === 9 || e === 10 || e === 13 || e >= 32 && e <= 55295 || e >= 57344 && e <= 65533 || e >= 65536 && e <= 1114111;
 		}
-		function V(e, t) {
-			t === "<" ? (e.state = C.OPEN_WAKA, e.startTagPosition = e.position) : y(t) || (N(e, "Non-whitespace before first tag."), e.textNode = t, e.state = C.TEXT);
+		function z(e, t) {
+			t === "<" ? (e.state = x.OPEN_WAKA, e.startTagPosition = e.position) : v(t) || (j(e, "Non-whitespace before first tag."), e.textNode = t, e.state = x.TEXT);
 		}
-		function H(e, t) {
+		function B(e, t) {
 			var n = "";
 			return t < e.length && (n = e.charAt(t)), n;
 		}
-		function U(t) {
+		function V(t) {
 			var n = this;
 			if (this.error) throw this.error;
-			if (n.closed) return j(n, "Cannot write after close. Assign an onready handler.");
-			if (t === null) return M(n);
+			if (n.closed) return k(n, "Cannot write after close. Assign an onready handler.");
+			if (t === null) return A(n);
 			typeof t == "object" && (t = t.toString());
-			for (var i = 0, a = ""; a = H(t, i++), n.c = a, a;) switch (n.trackPosition && (n.position++, a === "\n" ? (n.line++, n.column = 0) : n.column++), n.state) {
-				case C.BEGIN:
-					if (n.state = C.BEGIN_WHITESPACE, a === "﻿") continue;
-					V(n, a);
+			for (var i = 0, a = ""; a = B(t, i++), n.c = a, a;) switch (n.trackPosition && (n.position++, a === "\n" ? (n.line++, n.column = 0) : n.column++), n.state) {
+				case x.BEGIN:
+					if (n.state = x.BEGIN_WHITESPACE, a === "﻿") continue;
+					z(n, a);
 					continue;
-				case C.BEGIN_WHITESPACE:
-					V(n, a);
+				case x.BEGIN_WHITESPACE:
+					z(n, a);
 					continue;
-				case C.TEXT:
+				case x.TEXT:
 					if (n.sawRoot && !n.closedRoot) {
-						for (var o = i - 1; a && a !== "<" && a !== "&";) a = H(t, i++), a && n.trackPosition && (n.position++, a === "\n" ? (n.line++, n.column = 0) : n.column++);
+						for (var o = i - 1; a && a !== "<" && a !== "&";) a = B(t, i++), a && n.trackPosition && (n.position++, a === "\n" ? (n.line++, n.column = 0) : n.column++);
 						n.textNode += t.substring(o, i - 1);
 					}
-					a === "<" && !(n.sawRoot && n.closedRoot && !n.strict) ? (n.state = C.OPEN_WAKA, n.startTagPosition = n.position) : (y(a) || n.sawRoot && !n.closedRoot || N(n, "Text data outside of root node."), a === "&" ? n.state = C.TEXT_ENTITY : n.textNode += a);
+					a === "<" && !(n.sawRoot && n.closedRoot && !n.strict) ? (n.state = x.OPEN_WAKA, n.startTagPosition = n.position) : (v(a) || n.sawRoot && !n.closedRoot || j(n, "Text data outside of root node."), a === "&" ? n.state = x.TEXT_ENTITY : n.textNode += a);
 					continue;
-				case C.SCRIPT:
-					a === "<" ? n.state = C.SCRIPT_ENDING : n.script += a;
+				case x.SCRIPT:
+					a === "<" ? n.state = x.SCRIPT_ENDING : n.script += a;
 					continue;
-				case C.SCRIPT_ENDING:
-					a === "/" ? n.state = C.CLOSE_TAG : (n.script += "<" + a, n.state = C.SCRIPT);
+				case x.SCRIPT_ENDING:
+					a === "/" ? n.state = x.CLOSE_TAG : (n.script += "<" + a, n.state = x.SCRIPT);
 					continue;
-				case C.OPEN_WAKA:
-					if (a === "!") n.state = C.SGML_DECL, n.sgmlDecl = "";
-					else if (!y(a)) {
-						if (x(g, a)) n.state = C.OPEN_TAG, n.tagName = a;
-						else if (a === "/") n.state = C.CLOSE_TAG, n.tagName = "";
-						else if (a === "?") n.state = C.PROC_INST, n.procInstName = n.procInstBody = "";
+				case x.OPEN_WAKA:
+					if (a === "!") n.state = x.SGML_DECL, n.sgmlDecl = "";
+					else if (!v(a)) {
+						if (b(h, a)) n.state = x.OPEN_TAG, n.tagName = a;
+						else if (a === "/") n.state = x.CLOSE_TAG, n.tagName = "";
+						else if (a === "?") n.state = x.PROC_INST, n.procInstName = n.procInstBody = "";
 						else {
-							if (N(n, "Unencoded <"), n.startTagPosition + 1 < n.position) {
+							if (j(n, "Unencoded <"), n.startTagPosition + 1 < n.position) {
 								var s = n.position - n.startTagPosition;
 								a = Array(s).join(" ") + a;
 							}
-							n.textNode += "<" + a, n.state = C.TEXT;
+							n.textNode += "<" + a, n.state = x.TEXT;
 						}
 					}
 					continue;
-				case C.SGML_DECL:
+				case x.SGML_DECL:
 					if (n.sgmlDecl + a === "--") {
-						n.state = C.COMMENT, n.comment = "", n.sgmlDecl = "";
+						n.state = x.COMMENT, n.comment = "", n.sgmlDecl = "";
 						continue;
 					}
-					n.doctype && n.doctype !== !0 && n.sgmlDecl ? (n.state = C.DOCTYPE_DTD, n.doctype += "<!" + n.sgmlDecl + a, n.sgmlDecl = "") : d.test(n.sgmlDecl + a) ? (O(n, "onopencdata"), n.state = C.CDATA, n.sgmlDecl = "", n.cdata = "") : f.test(n.sgmlDecl + a) ? (n.state = C.DOCTYPE, (n.doctype || n.sawRoot) && N(n, "Inappropriately located doctype declaration"), n.doctype = "", n.sgmlDecl = "") : a === ">" ? (O(n, "onsgmldeclaration", n.sgmlDecl), n.sgmlDecl = "", n.state = C.TEXT) : (b(a) && (n.state = C.SGML_DECL_QUOTED), n.sgmlDecl += a);
+					n.doctype && n.doctype !== !0 && n.sgmlDecl ? (n.state = x.DOCTYPE_DTD, n.doctype += "<!" + n.sgmlDecl + a, n.sgmlDecl = "") : d.test(n.sgmlDecl + a) ? (E(n, "onopencdata"), n.state = x.CDATA, n.sgmlDecl = "", n.cdata = "") : f.test(n.sgmlDecl + a) ? (n.state = x.DOCTYPE, (n.doctype || n.sawRoot) && j(n, "Inappropriately located doctype declaration"), n.doctype = "", n.sgmlDecl = "") : a === ">" ? (E(n, "onsgmldeclaration", n.sgmlDecl), n.sgmlDecl = "", n.state = x.TEXT) : (y(a) && (n.state = x.SGML_DECL_QUOTED), n.sgmlDecl += a);
 					continue;
-				case C.SGML_DECL_QUOTED:
-					a === n.q && (n.state = C.SGML_DECL, n.q = ""), n.sgmlDecl += a;
+				case x.SGML_DECL_QUOTED:
+					a === n.q && (n.state = x.SGML_DECL, n.q = ""), n.sgmlDecl += a;
 					continue;
-				case C.DOCTYPE:
-					a === ">" ? (n.state = C.TEXT, O(n, "ondoctype", n.doctype), n.doctype = !0) : (n.doctype += a, a === "[" ? n.state = C.DOCTYPE_DTD : b(a) && (n.state = C.DOCTYPE_QUOTED, n.q = a));
+				case x.DOCTYPE:
+					a === ">" ? (n.state = x.TEXT, E(n, "ondoctype", n.doctype), n.doctype = !0) : (n.doctype += a, a === "[" ? n.state = x.DOCTYPE_DTD : y(a) && (n.state = x.DOCTYPE_QUOTED, n.q = a));
 					continue;
-				case C.DOCTYPE_QUOTED:
-					n.doctype += a, a === n.q && (n.q = "", n.state = C.DOCTYPE);
+				case x.DOCTYPE_QUOTED:
+					n.doctype += a, a === n.q && (n.q = "", n.state = x.DOCTYPE);
 					continue;
-				case C.DOCTYPE_DTD:
-					a === "]" ? (n.doctype += a, n.state = C.DOCTYPE) : a === "<" ? (n.state = C.OPEN_WAKA, n.startTagPosition = n.position) : b(a) ? (n.doctype += a, n.state = C.DOCTYPE_DTD_QUOTED, n.q = a) : n.doctype += a;
+				case x.DOCTYPE_DTD:
+					a === "]" ? (n.doctype += a, n.state = x.DOCTYPE) : a === "<" ? (n.state = x.OPEN_WAKA, n.startTagPosition = n.position) : y(a) ? (n.doctype += a, n.state = x.DOCTYPE_DTD_QUOTED, n.q = a) : n.doctype += a;
 					continue;
-				case C.DOCTYPE_DTD_QUOTED:
-					n.doctype += a, a === n.q && (n.state = C.DOCTYPE_DTD, n.q = "");
+				case x.DOCTYPE_DTD_QUOTED:
+					n.doctype += a, a === n.q && (n.state = x.DOCTYPE_DTD, n.q = "");
 					continue;
-				case C.COMMENT:
-					a === "-" ? n.state = C.COMMENT_ENDING : n.comment += a;
+				case x.COMMENT:
+					a === "-" ? n.state = x.COMMENT_ENDING : n.comment += a;
 					continue;
-				case C.COMMENT_ENDING:
-					a === "-" ? (n.state = C.COMMENT_ENDED, n.comment = A(n.opt, n.comment), n.comment && O(n, "oncomment", n.comment), n.comment = "") : (n.comment += "-" + a, n.state = C.COMMENT);
+				case x.COMMENT_ENDING:
+					a === "-" ? (n.state = x.COMMENT_ENDED, n.comment = O(n.opt, n.comment), n.comment && E(n, "oncomment", n.comment), n.comment = "") : (n.comment += "-" + a, n.state = x.COMMENT);
 					continue;
-				case C.COMMENT_ENDED:
-					a === ">" ? n.state = n.doctype && n.doctype !== !0 ? C.DOCTYPE_DTD : C.TEXT : (N(n, "Malformed comment"), n.comment += "--" + a, n.state = C.COMMENT);
+				case x.COMMENT_ENDED:
+					a === ">" ? n.state = n.doctype && n.doctype !== !0 ? x.DOCTYPE_DTD : x.TEXT : (j(n, "Malformed comment"), n.comment += "--" + a, n.state = x.COMMENT);
 					continue;
-				case C.CDATA:
-					for (var o = i - 1; a && a !== "]";) a = H(t, i++), a && n.trackPosition && (n.position++, a === "\n" ? (n.line++, n.column = 0) : n.column++);
-					n.cdata += t.substring(o, i - 1), a === "]" && (n.state = C.CDATA_ENDING);
+				case x.CDATA:
+					for (var o = i - 1; a && a !== "]";) a = B(t, i++), a && n.trackPosition && (n.position++, a === "\n" ? (n.line++, n.column = 0) : n.column++);
+					n.cdata += t.substring(o, i - 1), a === "]" && (n.state = x.CDATA_ENDING);
 					continue;
-				case C.CDATA_ENDING:
-					a === "]" ? n.state = C.CDATA_ENDING_2 : (n.cdata += "]" + a, n.state = C.CDATA);
+				case x.CDATA_ENDING:
+					a === "]" ? n.state = x.CDATA_ENDING_2 : (n.cdata += "]" + a, n.state = x.CDATA);
 					continue;
-				case C.CDATA_ENDING_2:
-					a === ">" ? (n.cdata && O(n, "oncdata", n.cdata), O(n, "onclosecdata"), n.cdata = "", n.state = C.TEXT) : a === "]" ? n.cdata += "]" : (n.cdata += "]]" + a, n.state = C.CDATA);
+				case x.CDATA_ENDING_2:
+					a === ">" ? (n.cdata && E(n, "oncdata", n.cdata), E(n, "onclosecdata"), n.cdata = "", n.state = x.TEXT) : a === "]" ? n.cdata += "]" : (n.cdata += "]]" + a, n.state = x.CDATA);
 					continue;
-				case C.PROC_INST:
-					a === "?" ? n.state = C.PROC_INST_ENDING : y(a) ? n.state = C.PROC_INST_BODY : n.procInstName += a;
+				case x.PROC_INST:
+					a === "?" ? n.state = x.PROC_INST_ENDING : v(a) ? n.state = x.PROC_INST_BODY : n.procInstName += a;
 					continue;
-				case C.PROC_INST_BODY:
-					if (!n.procInstBody && y(a)) continue;
-					a === "?" ? n.state = C.PROC_INST_ENDING : n.procInstBody += a;
+				case x.PROC_INST_BODY:
+					if (!n.procInstBody && v(a)) continue;
+					a === "?" ? n.state = x.PROC_INST_ENDING : n.procInstBody += a;
 					continue;
-				case C.PROC_INST_ENDING:
+				case x.PROC_INST_ENDING:
 					if (a === ">") {
 						let e = {
 							name: n.procInstName,
 							body: n.procInstBody
 						};
-						ie(n, e), O(n, "onprocessinginstruction", e), n.procInstName = n.procInstBody = "", n.state = C.TEXT;
-					} else n.procInstBody += "?" + a, n.state = C.PROC_INST_BODY;
+						oe(n, e), E(n, "onprocessinginstruction", e), n.procInstName = n.procInstBody = "", n.state = x.TEXT;
+					} else n.procInstBody += "?" + a, n.state = x.PROC_INST_BODY;
 					continue;
-				case C.OPEN_TAG:
-					x(_, a) ? n.tagName += a : (P(n), a === ">" ? L(n) : a === "/" ? n.state = C.OPEN_TAG_SLASH : (y(a) || N(n, "Invalid character in tag name"), n.state = C.ATTRIB));
+				case x.OPEN_TAG:
+					b(g, a) ? n.tagName += a : (M(n), a === ">" ? F(n) : a === "/" ? n.state = x.OPEN_TAG_SLASH : (v(a) || j(n, "Invalid character in tag name"), n.state = x.ATTRIB));
 					continue;
-				case C.OPEN_TAG_SLASH:
-					a === ">" ? (L(n, !0), R(n)) : (N(n, "Forward-slash in opening tag not followed by >"), n.state = C.ATTRIB);
+				case x.OPEN_TAG_SLASH:
+					a === ">" ? (F(n, !0), I(n)) : (j(n, "Forward-slash in opening tag not followed by >"), n.state = x.ATTRIB);
 					continue;
-				case C.ATTRIB:
-					if (y(a)) continue;
-					a === ">" ? L(n) : a === "/" ? n.state = C.OPEN_TAG_SLASH : x(g, a) ? (n.attribName = a, n.attribValue = "", n.state = C.ATTRIB_NAME) : N(n, "Invalid attribute name");
+				case x.ATTRIB:
+					if (v(a)) continue;
+					a === ">" ? F(n) : a === "/" ? n.state = x.OPEN_TAG_SLASH : b(h, a) ? (n.attribName = a, n.attribValue = "", n.state = x.ATTRIB_NAME) : j(n, "Invalid attribute name");
 					continue;
-				case C.ATTRIB_NAME:
-					a === "=" ? n.state = C.ATTRIB_VALUE : a === ">" ? (N(n, "Attribute without value"), n.attribValue = n.attribName, I(n), L(n)) : y(a) ? n.state = C.ATTRIB_NAME_SAW_WHITE : x(_, a) ? n.attribName += a : N(n, "Invalid attribute name");
+				case x.ATTRIB_NAME:
+					a === "=" ? n.state = x.ATTRIB_VALUE : a === ">" ? (j(n, "Attribute without value"), n.attribValue = n.attribName, P(n), F(n)) : v(a) ? n.state = x.ATTRIB_NAME_SAW_WHITE : b(g, a) ? n.attribName += a : j(n, "Invalid attribute name");
 					continue;
-				case C.ATTRIB_NAME_SAW_WHITE:
-					if (a === "=") n.state = C.ATTRIB_VALUE;
-					else if (y(a)) continue;
-					else N(n, "Attribute without value"), n.tag.attributes[n.attribName] = "", n.attribValue = "", O(n, "onattribute", {
+				case x.ATTRIB_NAME_SAW_WHITE:
+					if (a === "=") n.state = x.ATTRIB_VALUE;
+					else if (v(a)) continue;
+					else j(n, "Attribute without value"), n.tag.attributes[n.attribName] = "", n.attribValue = "", E(n, "onattribute", {
 						name: n.attribName,
 						value: ""
-					}), n.attribName = "", a === ">" ? L(n) : x(g, a) ? (n.attribName = a, n.state = C.ATTRIB_NAME) : (N(n, "Invalid attribute name"), n.state = C.ATTRIB);
+					}), n.attribName = "", a === ">" ? F(n) : b(h, a) ? (n.attribName = a, n.state = x.ATTRIB_NAME) : (j(n, "Invalid attribute name"), n.state = x.ATTRIB);
 					continue;
-				case C.ATTRIB_VALUE:
-					if (y(a)) continue;
-					b(a) ? (n.q = a, n.state = C.ATTRIB_VALUE_QUOTED) : (n.opt.unquotedAttributeValues || j(n, "Unquoted attribute value"), n.state = C.ATTRIB_VALUE_UNQUOTED, n.attribValue = a);
+				case x.ATTRIB_VALUE:
+					if (v(a)) continue;
+					y(a) ? (n.q = a, n.state = x.ATTRIB_VALUE_QUOTED) : (n.opt.unquotedAttributeValues || k(n, "Unquoted attribute value"), n.state = x.ATTRIB_VALUE_UNQUOTED, n.attribValue = a);
 					continue;
-				case C.ATTRIB_VALUE_QUOTED:
+				case x.ATTRIB_VALUE_QUOTED:
 					if (a !== n.q) {
-						a === "&" ? n.state = C.ATTRIB_VALUE_ENTITY_Q : n.attribValue += a;
+						a === "&" ? n.state = x.ATTRIB_VALUE_ENTITY_Q : n.attribValue += a;
 						continue;
 					}
-					I(n), n.q = "", n.state = C.ATTRIB_VALUE_CLOSED;
+					P(n), n.q = "", n.state = x.ATTRIB_VALUE_CLOSED;
 					continue;
-				case C.ATTRIB_VALUE_CLOSED:
-					y(a) ? n.state = C.ATTRIB : a === ">" ? L(n) : a === "/" ? n.state = C.OPEN_TAG_SLASH : x(g, a) ? (N(n, "No whitespace between attributes"), n.attribName = a, n.attribValue = "", n.state = C.ATTRIB_NAME) : N(n, "Invalid attribute name");
+				case x.ATTRIB_VALUE_CLOSED:
+					v(a) ? n.state = x.ATTRIB : a === ">" ? F(n) : a === "/" ? n.state = x.OPEN_TAG_SLASH : b(h, a) ? (j(n, "No whitespace between attributes"), n.attribName = a, n.attribValue = "", n.state = x.ATTRIB_NAME) : j(n, "Invalid attribute name");
 					continue;
-				case C.ATTRIB_VALUE_UNQUOTED:
-					if (!ne(a)) {
-						a === "&" ? n.state = C.ATTRIB_VALUE_ENTITY_U : n.attribValue += a;
+				case x.ATTRIB_VALUE_UNQUOTED:
+					if (!re(a)) {
+						a === "&" ? n.state = x.ATTRIB_VALUE_ENTITY_U : n.attribValue += a;
 						continue;
 					}
-					I(n), a === ">" ? L(n) : n.state = C.ATTRIB;
+					P(n), a === ">" ? F(n) : n.state = x.ATTRIB;
 					continue;
-				case C.CLOSE_TAG:
-					if (n.tagName) a === ">" ? R(n) : x(_, a) ? n.tagName += a : n.script ? (n.script += "</" + n.tagName + a, n.tagName = "", n.state = C.SCRIPT) : (y(a) || N(n, "Invalid tagname in closing tag"), n.state = C.CLOSE_TAG_SAW_WHITE);
+				case x.CLOSE_TAG:
+					if (n.tagName) a === ">" ? I(n) : b(g, a) ? n.tagName += a : n.script ? (n.script += "</" + n.tagName + a, n.tagName = "", n.state = x.SCRIPT) : (v(a) || j(n, "Invalid tagname in closing tag"), n.state = x.CLOSE_TAG_SAW_WHITE);
 					else {
-						if (y(a)) continue;
-						S(g, a) ? n.script ? (n.script += "</" + a, n.state = C.SCRIPT) : N(n, "Invalid tagname in closing tag.") : n.tagName = a;
+						if (v(a)) continue;
+						ie(h, a) ? n.script ? (n.script += "</" + a, n.state = x.SCRIPT) : j(n, "Invalid tagname in closing tag.") : n.tagName = a;
 					}
 					continue;
-				case C.CLOSE_TAG_SAW_WHITE:
-					if (y(a)) continue;
-					a === ">" ? R(n) : N(n, "Invalid characters in closing tag");
+				case x.CLOSE_TAG_SAW_WHITE:
+					if (v(a)) continue;
+					a === ">" ? I(n) : j(n, "Invalid characters in closing tag");
 					continue;
-				case C.TEXT_ENTITY:
-				case C.ATTRIB_VALUE_ENTITY_Q:
-				case C.ATTRIB_VALUE_ENTITY_U:
+				case x.TEXT_ENTITY:
+				case x.ATTRIB_VALUE_ENTITY_Q:
+				case x.ATTRIB_VALUE_ENTITY_U:
 					var c, l;
 					switch (n.state) {
-						case C.TEXT_ENTITY:
-							c = C.TEXT, l = "textNode";
+						case x.TEXT_ENTITY:
+							c = x.TEXT, l = "textNode";
 							break;
-						case C.ATTRIB_VALUE_ENTITY_Q:
-							c = C.ATTRIB_VALUE_QUOTED, l = "attribValue";
+						case x.ATTRIB_VALUE_ENTITY_Q:
+							c = x.ATTRIB_VALUE_QUOTED, l = "attribValue";
 							break;
-						case C.ATTRIB_VALUE_ENTITY_U: c = C.ATTRIB_VALUE_UNQUOTED, l = "attribValue";
+						case x.ATTRIB_VALUE_ENTITY_U: c = x.ATTRIB_VALUE_UNQUOTED, l = "attribValue";
 					}
 					if (a === ";") {
-						var u = z(n);
-						n.opt.unparsedEntities && !Object.values(e.XML_ENTITIES).includes(u) ? ((n.entityCount += 1) > n.opt.maxEntityCount && j(n, "Parsed entity count exceeds max entity count"), (n.entityDepth += 1) > n.opt.maxEntityDepth && j(n, "Parsed entity depth exceeds max entity depth"), n.entity = "", n.state = c, n.write(u), --n.entityDepth) : (n[l] += u, n.entity = "", n.state = c);
-					} else x(n.entity.length ? v : ee, a) ? n.entity += a : (N(n, "Invalid character in entity name"), n[l] += "&" + n.entity + a, n.entity = "", n.state = c);
+						var u = L(n);
+						n.opt.unparsedEntities && !Object.values(e.XML_ENTITIES).includes(u) ? ((n.entityCount += 1) > n.opt.maxEntityCount && k(n, "Parsed entity count exceeds max entity count"), (n.entityDepth += 1) > n.opt.maxEntityDepth && k(n, "Parsed entity depth exceeds max entity depth"), n.entity = "", n.state = c, n.write(u), --n.entityDepth) : (n[l] += u, n.entity = "", n.state = c);
+					} else b(n.entity.length ? _ : te, a) ? n.entity += a : (j(n, "Invalid character in entity name"), n[l] += "&" + n.entity + a, n.entity = "", n.state = c);
 					continue;
 				default: throw Error(n, "Unknown state: " + n.state);
 			}
@@ -939,7 +939,7 @@ var te = /* @__PURE__ */ t(((e, t) => {
 			}) : String.fromCodePoint = n;
 		})();
 	})(e === void 0 ? n.sax = {} : e);
-})))(), 1), ne = {
+})))(), 1), re = {
 	"http://www.w3.org/2000/svg": {
 		ext: "svg",
 		mime: "image/svg+xml"
@@ -956,7 +956,7 @@ var te = /* @__PURE__ */ t(((e, t) => {
 		ext: "gml",
 		mime: "application/gml+xml"
 	}
-}, x = {
+}, b = {
 	rss: {
 		ext: "rss",
 		mime: "application/rss+xml"
@@ -969,12 +969,12 @@ var te = /* @__PURE__ */ t(((e, t) => {
 		ext: "svg",
 		mime: "image/svg+xml"
 	}
-}, S = class {
+}, ie = class {
 	constructor(e) {
-		this.options = e ?? {}, this.firstTag = !0, this.onEnd = !1, this.parser = b.default.parser(!0, { xmlns: !0 }), this.nesting = 0, this.parser.onerror = (e) => {
+		this.options = e ?? {}, this.firstTag = !0, this.onEnd = !1, this.parser = y.default.parser(!0, { xmlns: !0 }), this.nesting = 0, this.parser.onerror = (e) => {
 			e.message.startsWith("Invalid character entity") || (this.fileType = void 0, this.onEnd = !0);
 		}, this.parser.onopentag = (e) => {
-			++this.nesting, this.firstTag && !this.onEnd && (this.firstTag = !1, e.uri ? this.fileType = ne[e.uri] : e.name && (this.fileType = x[e.name.toLowerCase()]), this.fileType && !this.options.fullScan && (this.onEnd = !0));
+			++this.nesting, this.firstTag && !this.onEnd && (this.firstTag = !1, e.uri ? this.fileType = re[e.uri] : e.name && (this.fileType = b[e.name.toLowerCase()]), this.fileType && !this.options.fullScan && (this.onEnd = !0));
 		}, this.parser.onclosetag = () => {
 			--this.nesting;
 		};
@@ -990,10 +990,10 @@ var te = /* @__PURE__ */ t(((e, t) => {
 	}
 };
 // node_modules/is-svg/index.js
-function C(e, { validate: t = !0 } = {}) {
+function x(e, { validate: t = !0 } = {}) {
 	if (typeof e != "string") throw TypeError(`Expected a \`string\`, got \`${typeof e}\``);
 	if (e = e.trim(), e.length === 0) return !1;
-	let n = new S({ fullScan: t });
+	let n = new ie({ fullScan: t });
 	if (t) {
 		if (n.write(e), !n.isValid()) return !1;
 	} else {
@@ -1003,10 +1003,10 @@ function C(e, { validate: t = !0 } = {}) {
 	return n.fileType?.ext === "svg";
 }
 // node_modules/@nextcloud/files/dist/ui/sidebar/SidebarAction.mjs
-function w(e) {
-	T(e), i.filesSidebarActions ??= /* @__PURE__ */ new Map(), i.filesSidebarActions.has(e.id) ? o.warn(`Sidebar action with id "${e.id}" already registered. Skipping.`) : (i.filesSidebarActions.set(e.id, e), o.debug(`New sidebar action with id "${e.id}" registered.`));
+function S(e) {
+	C(e), i.filesSidebarActions ??= /* @__PURE__ */ new Map(), i.filesSidebarActions.has(e.id) ? o.warn(`Sidebar action with id "${e.id}" already registered. Skipping.`) : (i.filesSidebarActions.set(e.id, e), o.debug(`New sidebar action with id "${e.id}" registered.`));
 }
-function T(e) {
+function C(e) {
 	if (typeof e != "object") throw Error("Sidebar action is not an object");
 	if (!e.id || typeof e.id != "string" || e.id !== CSS.escape(e.id)) throw Error("Sidebar actions need to have an id conforming to the HTML id attribute specifications");
 	if (!e.displayName || typeof e.displayName != "function") throw Error("Sidebar actions need to have a displayName function");
@@ -1015,22 +1015,22 @@ function T(e) {
 	if (!e.onClick || typeof e.onClick != "function") throw Error("Sidebar actions need to have an onClick function");
 }
 // node_modules/@nextcloud/files/dist/ui/sidebar/SidebarTab.mjs
-function E(e) {
-	D(e), i.filesSidebarTabs ??= /* @__PURE__ */ new Map(), i.filesSidebarTabs.has(e.id) ? o.warn(`Sidebar tab with id "${e.id}" already registered. Skipping.`) : (i.filesSidebarTabs.set(e.id, e), o.debug(`New sidebar tab with id "${e.id}" registered.`));
+function w(e) {
+	T(e), i.filesSidebarTabs ??= /* @__PURE__ */ new Map(), i.filesSidebarTabs.has(e.id) ? o.warn(`Sidebar tab with id "${e.id}" already registered. Skipping.`) : (i.filesSidebarTabs.set(e.id, e), o.debug(`New sidebar tab with id "${e.id}" registered.`));
 }
-function D(e) {
+function T(e) {
 	if (typeof e != "object") throw Error("Sidebar tab is not an object");
 	if (!e.id || typeof e.id != "string" || e.id !== CSS.escape(e.id)) throw Error("Sidebar tabs need to have an id conforming to the HTML id attribute specifications");
 	if (!e.tagName || typeof e.tagName != "string") throw Error("Sidebar tabs need to have the tagName name set");
 	if (!e.tagName.match(/^[a-z][a-z0-9-_]+$/)) throw Error("Sidebar tab \"tagName\" is invalid");
 	if (!e.displayName || typeof e.displayName != "string") throw Error("Sidebar tabs need to have a name set");
-	if (typeof e.iconSvgInline != "string" || !C(e.iconSvgInline)) throw Error("Sidebar tabs need to have an valid SVG icon");
+	if (typeof e.iconSvgInline != "string" || !x(e.iconSvgInline)) throw Error("Sidebar tabs need to have an valid SVG icon");
 	if (typeof e.order != "number") throw Error("Sidebar tabs need to have a numeric order set");
 	if (e.enabled && typeof e.enabled != "function") throw Error("Sidebar tab \"enabled\" is not a function");
 	if (e.onInit && typeof e.onInit != "function") throw Error("Sidebar tab \"onInit\" is not a function");
 }
 // node_modules/@nextcloud/files/dist/ui/sidebar/Sidebar.mjs
-var re = class {
+var ae = class {
 	get #e() {
 		return window.OCA?.Files?._sidebar?.();
 	}
@@ -1063,7 +1063,7 @@ var re = class {
 		t === void 0 ? o.error("Cannot render the sidebar as it was not loaded for this page, see the `LoadSidebar` event.") : t(e);
 	}
 	registerTab(e) {
-		E(e);
+		w(e);
 	}
 	getTabs(e) {
 		return this.#e?.getTabs(e) ?? [];
@@ -1072,13 +1072,13 @@ var re = class {
 		return this.#e?.getActions(e) ?? [];
 	}
 	registerAction(e) {
-		w(e);
+		S(e);
 	}
 };
-function ie() {
-	return new re();
+function oe() {
+	return new ae();
 }
-var O = {
+var E = {
 	inPlatform: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><rect x=\"0.5\" y=\"0.5\" width=\"15\" height=\"15\" rx=\"3.5\" fill=\"#dff6dd\"/><path d=\"M4.3 8.2l2.4 2.4 5-5\" fill=\"none\" stroke=\"#107c10\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
 	vertrouwelijk: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><rect x=\"0.5\" y=\"0.5\" width=\"15\" height=\"15\" rx=\"3.5\" fill=\"#ebe5f8\"/><g transform=\"translate(2.6 2.6) scale(0.45)\"><rect x=\"5\" y=\"10.5\" width=\"14\" height=\"10\" rx=\"2\" fill=\"#5b3fa6\"/><path d=\"M8 10.5V8a4 4 0 0 1 8 0v2.5\" fill=\"none\" stroke=\"#5b3fa6\" stroke-width=\"2.2\"/></g></svg>\n",
 	voorstellen: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><rect x=\"0.5\" y=\"0.5\" width=\"15\" height=\"15\" rx=\"3.5\" fill=\"#dcedef\"/><g transform=\"translate(2.6 2.6) scale(0.45)\"><path d=\"M4 6.5l1.8 1.8L9 5M4 12.5l1.8 1.8L9 11M4 18.5l1.8 1.8L9 17M12.5 7H20M12.5 13H20M12.5 19H20\" fill=\"none\" stroke=\"#0d6470\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>\n",
@@ -1087,7 +1087,7 @@ var O = {
 	vergrendeld: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><rect x=\"0.5\" y=\"0.5\" width=\"15\" height=\"15\" rx=\"3.5\" fill=\"#eceff0\"/><g transform=\"translate(2.6 2.6) scale(0.45)\"><rect x=\"5\" y=\"10.5\" width=\"14\" height=\"10\" rx=\"2\" fill=\"#5f6b70\"/><path d=\"M8 10.5V8a4 4 0 0 1 8 0v2.5\" fill=\"none\" stroke=\"#5f6b70\" stroke-width=\"2.2\"/></g></svg>\n",
 	persoonlijk: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><rect x=\"0.5\" y=\"0.5\" width=\"15\" height=\"15\" rx=\"3.5\" fill=\"#eceff0\"/><g transform=\"translate(2.6 2.6) scale(0.45)\"><circle cx=\"12\" cy=\"8\" r=\"4\" fill=\"#5f6b70\"/><path d=\"M4 21c0-4.5 3.6-7 8-7s8 2.5 8 7z\" fill=\"#5f6b70\"/></g></svg>\n",
 	onvolledig: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><g transform=\"translate(2.6 2.6) scale(0.45)\"><path d=\"M12 3l10 18H2z\" fill=\"#8f5400\"/><path d=\"M12 10v5M12 17.5v.5\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></g></svg>\n"
-}, k = [
+}, D = [
 	["vertrouwelijk", "Vertrouwelijk"],
 	["voorstellen", "Een wijzigingsvoorstel wacht op beoordeling"],
 	["legalHold", "Legal hold: niet vernietigen, ook niet na de bewaartermijn"],
@@ -1096,7 +1096,7 @@ var O = {
 	["persoonlijk", "Persoonlijk"],
 	["onvolledig", "Nog metadateren"]
 ];
-function A(e) {
+function O(e) {
 	let t = e?.attributes?.["metadata-oa-kenmerken"];
 	if (typeof t != "string" || !t) return {};
 	try {
@@ -1105,8 +1105,8 @@ function A(e) {
 		return {};
 	}
 }
-function j(e) {
-	let t = A(e);
+function k(e) {
+	let t = O(e);
 	return !t.identificatie || t.vernietigd ? [] : [{
 		kenmerk: "inPlatform",
 		uitleg: [
@@ -1116,130 +1116,150 @@ function j(e) {
 			t.status ? String(t.status) : "",
 			t.classificatie ? `klasse ${String(t.classificatie).split(" ")[0]}` : ""
 		].filter(Boolean).join(" · ")
-	}, ...k.filter(([e]) => t[e]).map(([e, n]) => ({
+	}, ...D.filter(([e]) => t[e]).map(([e, n]) => ({
 		kenmerk: e,
 		uitleg: e === "vergrendeld" && t.status ? `${n} (${t.status})` : n
 	}))];
 }
 // src/main.ts
-var M = "officeassistent", N = "officeassistent", P = y(M, "basis", ""), F = P ? new URL(P).origin : "", I = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M12 2 3 6v6c0 5 3.8 9.7 9 10 5.2-.3 9-5 9-10V6l-9-4zm-1 14.5-3.5-3.5 1.4-1.4 2.1 2.1 4.6-4.6 1.4 1.4-6 6z\"/></svg>", L = "DAV:", R = "http://owncloud.org/ns", z = "http://nextcloud.org/ns", B = /* @__PURE__ */ new Map(), V = /* @__PURE__ */ new Map();
-function H(e = {}) {
+var A = "officeassistent", j = "officeassistent", M = v(A, "basis", ""), N = M ? new URL(M).origin : "", P = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M12 2 3 6v6c0 5 3.8 9.7 9 10 5.2-.3 9-5 9-10V6l-9-4zm-1 14.5-3.5-3.5 1.4-1.4 2.1 2.1 4.6-4.6 1.4 1.4-6 6z\"/></svg>", F = "DAV:", I = "http://owncloud.org/ns", L = "http://nextcloud.org/ns", R = /* @__PURE__ */ new Map(), z = /* @__PURE__ */ new Map();
+function B(e = {}) {
 	return {
 		requesttoken: r() ?? "",
 		"X-Requested-With": "XMLHttpRequest",
 		...e
 	};
 }
-function U() {
+function V() {
 	return `${location.origin}${window.OC?.webroot ?? ""}/remote.php/dav/files/${encodeURIComponent(a()?.uid ?? "")}`;
 }
-var ae = `<?xml version="1.0"?>
-<d:propfind xmlns:d="DAV:" xmlns:oc="${R}" xmlns:nc="${z}"><d:prop>
+var se = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="${I}" xmlns:nc="${L}"><d:prop>
 <d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><oc:fileid/><oc:permissions/><oc:size/>
 <nc:metadata-oa-afdruk/><nc:metadata-oa-kenmerken/>
 </d:prop></d:propfind>`;
-async function W(e, t) {
+async function H(e, t) {
 	let n = await fetch(e, {
 		method: "PROPFIND",
-		headers: H({
+		headers: B({
 			Depth: String(t),
 			"Content-Type": "application/xml"
 		}),
-		body: ae
+		body: se
 	});
-	if (!n.ok) throw K(n.status, "De map of het bestand kon niet worden gelezen");
-	let r = new DOMParser().parseFromString(await n.text(), "application/xml"), i = U(), a = [];
-	for (let e of Array.from(r.getElementsByTagNameNS(L, "response"))) {
-		let t = e.getElementsByTagNameNS(L, "href")[0]?.textContent ?? "", n = (t, n) => {
-			for (let r of Array.from(e.getElementsByTagNameNS(L, "propstat"))) {
-				if (!/ 200 /.test(r.getElementsByTagNameNS(L, "status")[0]?.textContent ?? "")) continue;
+	if (!n.ok) throw W(n.status, "De map of het bestand kon niet worden gelezen");
+	return ue(await n.text());
+}
+var ce = (e) => e.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+async function le(e, t) {
+	let n = e.map((e) => `<d:like><d:prop><d:displayname/></d:prop><d:literal>%${ce(e.replace(/[%_]/g, ""))}%</d:literal></d:like>`), r = n.length === 1 ? n[0] : `<d:and>${n.join("")}</d:and>`, i = `<?xml version="1.0"?>
+<d:searchrequest xmlns:d="DAV:" xmlns:oc="${I}" xmlns:nc="${L}"><d:basicsearch>
+<d:select><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><oc:fileid/><oc:permissions/><oc:size/><nc:metadata-oa-afdruk/><nc:metadata-oa-kenmerken/></d:prop></d:select>
+<d:from><d:scope><d:href>/files/${encodeURIComponent(a()?.uid ?? "")}</d:href><d:depth>infinity</d:depth></d:scope></d:from>
+<d:where>${r}</d:where>
+<d:orderby><d:order><d:prop><d:getlastmodified/></d:prop><d:descending/></d:order></d:orderby>
+<d:limit><d:nresults>${t}</d:nresults></d:limit>
+</d:basicsearch></d:searchrequest>`, o = `${location.origin}${window.OC?.webroot ?? ""}/remote.php/dav/`, s = await fetch(o, {
+		method: "SEARCH",
+		headers: B({ "Content-Type": "text/xml" }),
+		body: i
+	});
+	if (!s.ok) throw W(s.status, "Zoeken in Nextcloud lukte niet");
+	return ue(await s.text());
+}
+function ue(e) {
+	let t = new DOMParser().parseFromString(e, "application/xml"), n = V(), r = [];
+	for (let e of Array.from(t.getElementsByTagNameNS(F, "response"))) {
+		let t = e.getElementsByTagNameNS(F, "href")[0]?.textContent ?? "", i = (t, n) => {
+			for (let r of Array.from(e.getElementsByTagNameNS(F, "propstat"))) {
+				if (!/ 200 /.test(r.getElementsByTagNameNS(F, "status")[0]?.textContent ?? "")) continue;
 				let e = r.getElementsByTagNameNS(t, n)[0];
 				if (e) return e;
 			}
 			return null;
-		}, r = new URL(t, location.origin).href, o = decodeURIComponent(new URL(r).pathname.slice(new URL(i).pathname.length)).replace(/\/$/, "") || "/", s = !!n(L, "resourcetype")?.getElementsByTagNameNS(L, "collection").length, c = n(R, "permissions")?.textContent ?? "", l = o === "/" ? "Alle bestanden" : o.split("/").pop(), u = {
-			id: n(R, "fileid")?.textContent ?? r,
+		}, a = new URL(t, location.origin).href, o = decodeURIComponent(new URL(a).pathname.slice(new URL(n).pathname.length)).replace(/\/$/, "") || "/", s = !!i(F, "resourcetype")?.getElementsByTagNameNS(F, "collection").length, c = i(I, "permissions")?.textContent ?? "", l = o === "/" ? "Alle bestanden" : o.split("/").pop(), u = {
+			id: i(I, "fileid")?.textContent ?? a,
 			naam: l,
 			map: o.split("/").slice(0, -1).join("/") || "/",
 			isMap: s,
-			grootte: Number(n(R, "size")?.textContent ?? n(L, "getcontentlength")?.textContent ?? 0),
-			gewijzigd: Math.floor(Date.parse(n(L, "getlastmodified")?.textContent ?? "") / 1e3) || 0,
+			grootte: Number(i(I, "size")?.textContent ?? i(F, "getcontentlength")?.textContent ?? 0),
+			gewijzigd: Math.floor(Date.parse(i(F, "getlastmodified")?.textContent ?? "") / 1e3) || 0,
 			schrijfbaar: s ? /[NC]/.test(c) : c.includes("W"),
 			metadata: {
-				afdruk: n(z, "metadata-oa-afdruk")?.textContent || null,
-				kenmerken: n(z, "metadata-oa-kenmerken")?.textContent || null
+				afdruk: i(L, "metadata-oa-afdruk")?.textContent || null,
+				kenmerken: i(L, "metadata-oa-kenmerken")?.textContent || null
 			},
-			bron: r,
-			etag: n(L, "getetag")?.textContent ?? void 0
+			bron: a,
+			etag: i(F, "getetag")?.textContent ?? void 0
 		};
-		B.set(u.id, u), a.push(u);
+		R.set(u.id, u), r.push(u);
 	}
-	return a;
+	return r;
 }
-var G = class extends Error {
+var U = class extends Error {
 	status;
 	constructor(e, t) {
 		super(t), this.status = e;
 	}
 };
-function K(e, t) {
-	return e === 403 ? new G(403, `${t}: je hebt er geen rechten voor.`) : e === 404 ? new G(404, `${t}: het bestaat niet meer.`) : e === 412 ? new G(409, "Het bestand is intussen gewijzigd, door iemand anders of in een editor. Kies het opnieuw; de assistent leest dan de nieuwe versie.") : e === 423 ? new G(423, "Het bestand is vergrendeld (open in een editor of door iemand anders).") : e === 507 ? new G(507, "Er is geen ruimte meer in je Nextcloud.") : new G(e || 500, `${t} (Nextcloud gaf fout ${e}).`);
+function W(e, t) {
+	return e === 403 ? new U(403, `${t}: je hebt er geen rechten voor.`) : e === 404 ? new U(404, `${t}: het bestaat niet meer.`) : e === 412 ? new U(409, "Het bestand is intussen gewijzigd, door iemand anders of in een editor. Kies het opnieuw; de assistent leest dan de nieuwe versie.") : e === 423 ? new U(423, "Het bestand is vergrendeld (open in een editor of door iemand anders).") : e === 507 ? new U(507, "Er is geen ruimte meer in je Nextcloud.") : new U(e || 500, `${t} (Nextcloud gaf fout ${e}).`);
 }
-function q(e) {
-	let t = B.get(e);
-	if (!t) throw new G(404, "Dit bestand hoort niet (meer) bij de selectie.");
+function G(e) {
+	let t = R.get(e);
+	if (!t) throw new U(404, "Dit bestand hoort niet (meer) bij de selectie.");
 	return t;
 }
-var J = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i, oe = {
+var K = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i, de = {
 	afdruk: "oa-afdruk",
 	kenmerken: "oa-kenmerken"
-}, se = {
+}, fe = {
 	async selectie() {
 		let e = Y;
 		if (!e) return {
-			programma: fe(),
+			programma: he(),
 			os: navigator.platform,
 			module: X,
 			items: []
 		};
 		let t;
-		if (e.node.type === v.Folder) {
-			let [n, ...r] = await W(e.node.source, 1);
-			t = [n, ...r.filter((e) => !e.naam.startsWith(".") && (e.isMap ? !!e.metadata.afdruk : J.test(e.naam)))];
+		if (e.node.type === _.Folder) {
+			let [n, ...r] = await H(e.node.source, 1);
+			t = [n, ...r.filter((e) => !e.naam.startsWith(".") && (e.isMap ? !!e.metadata.afdruk : K.test(e.naam)))];
 		} else if (e.meer.length > 1) {
-			let n = await W(e.meer[0].source.replace(/\/[^/]+$/, ""), 1), r = new Set(e.meer.map((e) => String(e.fileid)));
+			let n = await H(e.meer[0].source.replace(/\/[^/]+$/, ""), 1), r = new Set(e.meer.map((e) => String(e.fileid)));
 			t = n.slice(1).filter((e) => r.has(e.id));
-		} else t = await W(e.node.source, 0);
-		for (let t of [e.node, ...e.meer]) t.fileid && V.set(String(t.fileid), t);
+		} else t = await H(e.node.source, 0);
+		for (let t of [e.node, ...e.meer]) t.fileid && z.set(String(t.fileid), t);
 		let n = X;
 		return X = null, {
-			programma: fe(),
+			programma: he(),
 			os: navigator.platform,
 			module: n,
-			items: t.map(ce)
+			items: t.map(q)
 		};
 	},
 	async lees(e) {
-		let t = q(e), n = await fetch(t.bron, { headers: H() });
-		if (!n.ok) throw K(n.status, "Het bestand kon niet worden gelezen");
+		let t = G(e), n = await fetch(t.bron, { headers: B() });
+		if (!n.ok) throw W(n.status, "Het bestand kon niet worden gelezen");
 		return t.etag = n.headers.get("etag") ?? t.etag, await n.arrayBuffer();
 	},
 	async schrijf(e, t) {
-		let n = q(e), r = await fetch(n.bron, {
+		let n = G(e), r = await fetch(n.bron, {
 			method: "PUT",
-			headers: H(n.etag ? { "If-Match": n.etag } : {}),
+			headers: B(n.etag ? { "If-Match": n.etag } : {}),
 			body: t
 		});
-		if (!r.ok) throw K(r.status, "Het bestand kon niet worden opgeslagen");
-		n.etag = r.headers.get("etag") ?? r.headers.get("oc-etag") ?? void 0, n.grootte = t.length, ue(e, {
+		if (!r.ok) throw W(r.status, "Het bestand kon niet worden opgeslagen");
+		n.etag = r.headers.get("etag") ?? r.headers.get("oc-etag") ?? void 0, n.grootte = t.length, me(e, {
 			size: t.length,
 			mtime: /* @__PURE__ */ new Date()
 		});
 	},
 	async zetMetadata(e, t, n) {
-		let r = q(e), i = oe[t], a = await fetch(s("apps/officeassistent/api/v1/metadata/{id}", { id: e }), {
+		let r = G(e), i = de[t], a = await fetch(s("apps/officeassistent/api/v1/metadata/{id}", { id: e }), {
 			method: "PUT",
-			headers: H({
+			headers: B({
 				"OCS-APIRequest": "true",
 				"Content-Type": "application/json",
 				Accept: "application/json"
@@ -1249,16 +1269,16 @@ var J = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i, oe = {
 				waarde: n
 			})
 		});
-		if (!a.ok) throw K(a.status, "De metadata kon niet worden opgeslagen");
-		r.metadata[t] = n, r.isMap && t === "afdruk" && await le(r, n), ue(e, { [`metadata-${i}`]: n ?? void 0 });
+		if (!a.ok) throw W(a.status, "De metadata kon niet worden opgeslagen");
+		r.metadata[t] = n, r.isMap && t === "afdruk" && await pe(r, n), me(e, { [`metadata-${i}`]: n ?? void 0 });
 	},
 	async inhoud(e) {
-		return (await W(q(e).bron, 1)).slice(1).map(ce);
+		return (await H(G(e).bron, 1)).slice(1).map(q);
 	},
 	async mapVan(e) {
-		let t = q(e).bron.replace(/\/$/, ""), n = U();
+		let t = G(e).bron.replace(/\/$/, ""), n = V();
 		for (let e = 0; e < 6 && (t = t.replace(/\/[^/]+$/, ""), !(t.length < n.length)); e++) {
-			let [e] = await W(t, 0).catch(() => []);
+			let [e] = await H(t, 0).catch(() => []);
 			if (!e) break;
 			try {
 				let t = e.metadata.afdruk ? JSON.parse(e.metadata.afdruk) : null;
@@ -1272,30 +1292,37 @@ var J = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i, oe = {
 		return null;
 	},
 	async verwijder(e) {
-		let t = q(e), r = await fetch(t.bron, {
+		let t = G(e), r = await fetch(t.bron, {
 			method: "DELETE",
-			headers: H()
+			headers: B()
 		});
-		if (!r.ok && r.status !== 404) throw K(r.status, "Het bestand kon niet worden verwijderd");
-		let i = V.get(e);
+		if (!r.ok && r.status !== 404) throw W(r.status, "Het bestand kon niet worden verwijderd");
+		let i = z.get(e);
 		i && n("files:node:deleted", i);
 	},
 	async tonen(e) {
-		de(q(e), !1);
+		J(G(e), !1);
 	},
 	async openen(e) {
-		de(q(e), !0);
+		J(G(e), !0);
+	},
+	async zoek(e, t, n) {
+		let r = Math.min(Math.max(Number(n) || 50, 1), 200), i = await le(e.map((e) => String(e).toLowerCase()).filter(Boolean).slice(0, 10), r + 1), a = t.map((e) => String(e).toLowerCase()).filter(Boolean);
+		return {
+			items: i.filter((e) => (e.isMap || K.test(e.naam)) && !a.some((t) => e.naam.toLowerCase().includes(t))).slice(0, r).map(q),
+			compleet: i.length <= r
+		};
 	}
 };
-function ce({ bron: e, etag: t, ...n }) {
+function q({ bron: e, etag: t, ...n }) {
 	return n;
 }
-async function le(e, t) {
+async function pe(e, t) {
 	let n = `${e.bron.replace(/\/$/, "")}/.oa-map`;
 	if (t === null) {
 		await fetch(n, {
 			method: "DELETE",
-			headers: H()
+			headers: B()
 		}).catch(() => void 0);
 		return;
 	}
@@ -1308,17 +1335,17 @@ async function le(e, t) {
 	].filter((e) => r[e] != null && r[e] !== "").map((e) => [e, r[e]]));
 	await fetch(n, {
 		method: "PUT",
-		headers: H({ "Content-Type": "application/json" }),
+		headers: B({ "Content-Type": "application/json" }),
 		body: `${JSON.stringify(i, null, 1)}\n`
 	}).catch(() => void 0);
 }
-function ue(e, t) {
-	let r = V.get(e);
+function me(e, t) {
+	let r = z.get(e);
 	if (r) try {
 		r.update(t), n("files:node:updated", r);
 	} catch {}
 }
-function de(e, t) {
+function J(e, t) {
 	let n = window.OCP?.Files?.Router, r = {
 		dir: e.isMap ? `${e.map}/${e.naam}`.replace(/^\/\//, "/") : e.map,
 		...t && !e.isMap ? { openfile: "true" } : {}
@@ -1328,22 +1355,22 @@ function de(e, t) {
 		fileid: e.id
 	}, r) : location.href = `${window.OC?.webroot ?? ""}/index.php/f/${e.id}${t ? "?openfile=true" : ""}`;
 }
-function fe() {
+function he() {
 	let e = window.OC?.config;
 	return `Nextcloud ${e?.versionstring ?? e?.version ?? ""} (Bestanden)`.replace(/\s+/g, " ");
 }
 var Y = null, X = null, Z = [], Q = null;
 window.addEventListener("message", async (e) => {
-	if (!Q || e.source !== Q.contentWindow || e.origin !== F) return;
+	if (!Q || e.source !== Q.contentWindow || e.origin !== N) return;
 	let t = e.data;
-	if (t?.oa !== "bron" || typeof t.id != "number" || !t.methode || !(t.methode in se)) return;
+	if (t?.oa !== "bron" || typeof t.id != "number" || !t.methode || !(t.methode in fe)) return;
 	let n = (e, n = []) => Q?.contentWindow?.postMessage({
 		oa: "bron-antwoord",
 		id: t.id,
 		...e
-	}, F, n);
+	}, N, n);
 	try {
-		let e = await se[t.methode](...t.args ?? []);
+		let e = await fe[t.methode](...t.args ?? []);
 		n({
 			ok: !0,
 			waarde: e
@@ -1356,7 +1383,7 @@ window.addEventListener("message", async (e) => {
 		});
 	}
 });
-function pe(e, t = []) {
+function ge(e, t = []) {
 	let n = Y && Y.node.source === e.source && Y.meer.length === t.length && Y.meer.every((e, n) => e.source === t[n]?.source);
 	Y = {
 		node: e,
@@ -1364,27 +1391,27 @@ function pe(e, t = []) {
 	}, (!n || X) && Q?.contentWindow?.postMessage({
 		oa: "selectie",
 		module: X ?? void 0
-	}, F);
+	}, N);
 }
-var me = class extends HTMLElement {
+var _e = class extends HTMLElement {
 	_node = null;
 	active = !1;
 	set node(e) {
 		this._node = e;
 		let t = Z.some((t) => t.source === e.source) ? Z : [];
-		t.length || (Z = []), pe(e, t);
+		t.length || (Z = []), ge(e, t);
 	}
 	get node() {
 		return this._node;
 	}
 	connectedCallback() {
 		if (this.querySelector("iframe")) return;
-		if (this.style.cssText = "display:block;height:100%;min-height:calc(100vh - 220px)", !P) {
+		if (this.style.cssText = "display:block;height:100%;min-height:calc(100vh - 220px)", !M) {
 			this.innerHTML = "<p style=\"padding:12px\">Het adres van de Office Assistent is niet ingesteld. Vraag de beheerder: <code>occ config:app:set officeassistent basis --value=https://oa.…</code></p>";
 			return;
 		}
 		let e = document.createElement("iframe");
-		e.src = `${P}/verkenner#${new URLSearchParams({
+		e.src = `${M}/verkenner#${new URLSearchParams({
 			brug: "bericht",
 			ouder: location.origin,
 			...X ? { module: X } : {}
@@ -1394,28 +1421,28 @@ var me = class extends HTMLElement {
 		Q && this.contains(Q) && (Q = null);
 	}
 };
-E({
-	id: N,
+w({
+	id: j,
 	displayName: "Assistent",
-	iconSvgInline: I,
+	iconSvgInline: P,
 	order: 5,
 	tagName: "officeassistent-zijbalk",
-	enabled: ({ node: e }) => e.type === v.Folder || J.test(e.basename),
+	enabled: ({ node: e }) => e.type === _.Folder || K.test(e.basename),
 	async onInit() {
-		customElements.get("officeassistent-zijbalk") || customElements.define("officeassistent-zijbalk", me);
+		customElements.get("officeassistent-zijbalk") || customElements.define("officeassistent-zijbalk", _e);
 	}
 });
 function $(e, t) {
 	X = t, Z = e.length > 1 ? e : [];
-	let n = ie(), r = e[0];
-	n.isOpen && n.node?.source === r.source ? (n.setActiveTab(N), pe(r, Z)) : n.open(r, N);
+	let n = oe(), r = e[0];
+	n.isOpen && n.node?.source === r.source ? (n.setActiveTab(j), ge(r, Z)) : n.open(r, j);
 }
-var he = (e) => e.length > 0 && e.every((e) => e.type === v.Folder || J.test(e.basename));
-_({
+var ve = (e) => e.length > 0 && e.every((e) => e.type === _.Folder || K.test(e.basename));
+g({
 	id: "officeassistent",
 	displayName: () => "Office Assistent",
-	iconSvgInline: () => I,
-	enabled: ({ nodes: e }) => !!P && he(e),
+	iconSvgInline: () => P,
+	enabled: ({ nodes: e }) => !!M && ve(e),
 	order: 25,
 	exec: async () => null
 });
@@ -1440,23 +1467,23 @@ for (let [e, t, n] of [
 		"Workflow",
 		"flow"
 	]
-]) _({
+]) g({
 	id: e,
 	parent: "officeassistent",
 	displayName: () => t,
-	iconSvgInline: () => I,
-	enabled: ({ nodes: e }) => !!P && he(e),
+	iconSvgInline: () => P,
+	enabled: ({ nodes: e }) => !!M && ve(e),
 	exec: async ({ nodes: e }) => ($(e, n), null),
 	execBatch: async ({ nodes: e }) => ($(e, n), e.map(() => null))
 });
-_({
+g({
 	id: "officeassistent-tekens",
 	displayName: () => "Office Assistent",
-	title: ({ nodes: e }) => j(e[0]).map((e) => e.uitleg).join(" · "),
-	iconSvgInline: () => I,
-	enabled: ({ nodes: e }) => e.length === 1 && j(e[0]).length > 0,
+	title: ({ nodes: e }) => k(e[0]).map((e) => e.uitleg).join(" · "),
+	iconSvgInline: () => P,
+	enabled: ({ nodes: e }) => e.length === 1 && k(e[0]).length > 0,
 	async renderInline({ nodes: e }) {
-		let t = j(e[0]);
+		let t = k(e[0]);
 		if (!t.length) return null;
 		let n = document.createElement("span");
 		n.className = "officeassistent-tekens", n.style.cssText = "display:inline-flex;gap:2px;align-items:center;margin-inline-end:6px", n.title = t.map((e) => e.uitleg).join("\n"), n.style.cursor = "pointer", n.addEventListener("click", (t) => {
@@ -1464,7 +1491,7 @@ _({
 		});
 		for (let e of t) {
 			let t = document.createElement("span");
-			t.innerHTML = O[e.kenmerk], t.style.cssText = "display:inline-flex;width:16px;height:16px", t.setAttribute("aria-label", e.uitleg), t.setAttribute("role", "img"), n.append(t);
+			t.innerHTML = E[e.kenmerk], t.style.cssText = "display:inline-flex;width:16px;height:16px", t.setAttribute("aria-label", e.uitleg), t.setAttribute("role", "img"), n.append(t);
 		}
 		return n;
 	},

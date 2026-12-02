@@ -20,9 +20,9 @@ import "./verkenner.css";
  * kwijtraakt.
  */
 const OPSLAG = "oa-verkenner-brug";
-const MODULES: ModuleId[] = ["ovz", "meta", "clas", "flow", "help"];
+const MODULES: ModuleId[] = ["ovz", "meta", "clas", "flow", "zoek", "help"];
 /** Meer dan één bestand of een map: de lijst in een eigen module, Objecten (in de editors staat daar Onderdelen). */
-const MET_OBJECTEN: ModuleId[] = ["ovz", "obj", "meta", "clas", "flow", "help"];
+const MET_OBJECTEN: ModuleId[] = ["ovz", "obj", "meta", "clas", "flow", "zoek", "help"];
 const meld = statusbalk(document.getElementById("status")!, "");
 
 type Sleutel = { sleutel: string; module?: ModuleId; ouder?: string };
@@ -365,6 +365,31 @@ function toonPaneel() {
     modules: (metObjecten = meer()) ? MET_OBJECTEN : MODULES,
     bijModule: (m) => {
       laatst = m;
+    },
+    // Zoeken op de eigen schijven (de verkenner) of in de bestanden van de samenwerkomgeving (Nextcloud).
+    schijven: {
+      naam: ingebedInOmgeving ? (stand?.programma?.replace(/\s*\(.*\)$/, "").replace(/\s+[\d.]+$/, "") || "Samenwerkomgeving") : "Eigen en gekoppelde schijven",
+      zoek: async (woorden, niet, max) => {
+        const q = new URLSearchParams({ max: String(max) });
+        for (const w of woorden) q.append("woord", w);
+        for (const w of niet) q.append("niet", w);
+        const r = await brug.vraag<{ bestanden: (BestandInfo & { schijf?: string })[]; compleet: boolean }>("GET", `/zoek?${q}`);
+        return {
+          compleet: r.compleet,
+          bestanden: r.bestanden.map((x) => ({
+            id: x.id,
+            naam: x.naam,
+            map: x.map,
+            isMap: x.soort === "map",
+            formaat: x.formaat,
+            gewijzigd: x.gewijzigd || undefined,
+            identificatie: x.kenmerken?.identificatie ?? null,
+            schijf: x.schijf,
+          })),
+        };
+      },
+      tonen: async (id) => void (await brug.vraag("POST", `/bestand/${encodeURIComponent(id)}/tonen`)),
+      openen: async (id) => void (await brug.vraag("POST", `/bestand/${encodeURIComponent(id)}/openen`)),
     },
     objecten: {
       teken: (p) => {
