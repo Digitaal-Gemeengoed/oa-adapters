@@ -20,9 +20,9 @@ import "./verkenner.css";
  * kwijtraakt.
  */
 const OPSLAG = "oa-verkenner-brug";
-const MODULES: ModuleId[] = ["ovz", "meta", "clas", "help"];
+const MODULES: ModuleId[] = ["ovz", "meta", "clas", "flow", "help"];
 /** Meer dan één bestand of een map: de lijst in een eigen module, Objecten (in de editors staat daar Onderdelen). */
-const MET_OBJECTEN: ModuleId[] = ["ovz", "obj", "meta", "clas", "help"];
+const MET_OBJECTEN: ModuleId[] = ["ovz", "obj", "meta", "clas", "flow", "help"];
 const meld = statusbalk(document.getElementById("status")!, "");
 
 type Sleutel = { sleutel: string; module?: ModuleId; ouder?: string };

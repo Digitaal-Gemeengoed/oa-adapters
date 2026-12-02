@@ -373,6 +373,7 @@ for (const [id, naam, module] of [
   ["officeassistent-openen", "Assistent openen", null],
   ["officeassistent-meta", "Metadateren", "meta"],
   ["officeassistent-clas", "Classificeren", "clas"],
+  ["officeassistent-flow", "Workflow", "flow"],
 ] as const) {
   registerFileAction({
     id,

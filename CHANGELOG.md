@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.36.0 — 2026-12-02
+
+- Verkenner en Nextcloud: de module *Workflow* staat erbij (oa-paneel 0.26.0).
+- Nextcloud-app 0.1.1: menu-item *Office Assistent → Workflow*.
+
 ## 0.35.2 — 2026-12-02
 
 - Nextcloud-app: installatiehandleiding voor de beheerder van een Nextcloud (`nextcloud-app/officeassistent/INSTALLEREN.md`, ook in het archief).

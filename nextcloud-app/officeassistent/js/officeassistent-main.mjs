@@ -1434,6 +1434,11 @@ for (let [e, t, n] of [
 		"officeassistent-clas",
 		"Classificeren",
 		"clas"
+	],
+	[
+		"officeassistent-flow",
+		"Workflow",
+		"flow"
 	]
 ]) _({
 	id: e,

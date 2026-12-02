@@ -7,7 +7,7 @@
 	<description><![CDATA[Prototype van Digitaal GemeenGoed. Voegt aan Bestanden een tabblad *Office Assistent* in de zijbalk toe, met de panelen van de assistent (Overzicht, Objecten, Metadateren, Classificeren), een menu-item en tekentjes in de lijst. De identificatie van een stuk staat in de metadata van het bestand en, bij kantoorbestanden, ook in het bestand zelf. In de desktop- en mobiele clients staat *Office Assistent* in het menu van een bestand.
 
 Stel het adres van de assistent in met `occ config:app:set officeassistent basis --value=https://oa.<domein>`; de download van de assistent zet het er al in.]]></description>
-	<version>0.1.0</version>
+	<version>0.1.1</version>
 	<licence>agpl</licence>
 	<author mail="erik@erikhoekstra.com">Erik Hoekstra (Digitaal GemeenGoed)</author>
 	<namespace>OfficeAssistent</namespace>
