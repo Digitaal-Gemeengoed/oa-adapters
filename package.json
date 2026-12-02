@@ -1,6 +1,6 @@
 {
   "name": "@digitaalgemeengoed/oa-adapters",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "description": "Adapters per werkomgeving voor de Office Assistent: demo-tekstverwerker, Microsoft Word, Collabora Online en LibreOffice.",
   "license": "EUPL-1.2",
   "type": "module",
@@ -11,9 +11,9 @@
     "test": "tsc --noEmit -p tsconfig.json && node --import tsx --test \"test/*.test.ts\""
   },
   "dependencies": {
-    "@digitaalgemeengoed/oa-contract": "^0.17.0",
-    "@digitaalgemeengoed/oa-kern": "^0.17.0",
-    "@digitaalgemeengoed/oa-paneel": "^0.26.0",
+    "@digitaalgemeengoed/oa-contract": "^0.18.0",
+    "@digitaalgemeengoed/oa-kern": "^0.18.0",
+    "@digitaalgemeengoed/oa-paneel": "^0.27.0",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {

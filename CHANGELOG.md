@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.37.0 — 2026-12-02
+
+- Verkenner en Nextcloud: de stukken van een Woo-dossier lakken en beoordelen in de module Workflow (oa-paneel 0.27.0).
+
 ## 0.36.0 — 2026-12-02
 
 - Verkenner en Nextcloud: de module *Workflow* staat erbij (oa-paneel 0.26.0).
