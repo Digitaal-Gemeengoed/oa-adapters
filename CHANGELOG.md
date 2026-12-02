@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.35.2 — 2026-12-02
+
+- Nextcloud-app: installatiehandleiding voor de beheerder van een Nextcloud (`nextcloud-app/officeassistent/INSTALLEREN.md`, ook in het archief).
+
 ## 0.35.1 — 2026-12-02
 
 - Met oa-paneel 0.25.1: Classificeren noemt de attributen al voor er een klasse gekozen is.
