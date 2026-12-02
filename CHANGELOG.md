@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.35.1 — 2026-12-02
+
+- Met oa-paneel 0.25.1: Classificeren noemt de attributen al voor er een klasse gekozen is.
+
 ## 0.35.0 — 2026-12-01
 
 - **Nextcloud-app Office Assistent 0.1.0 (`nextcloud-app/`, Nextcloud 33 en nieuwer).**
