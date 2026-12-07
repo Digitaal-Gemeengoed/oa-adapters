@@ -329,9 +329,57 @@ function kies(node: INode, meer: INode[] = []) {
   if (!zelfde || modulekeuze) frame?.contentWindow?.postMessage({ oa: "selectie", module: modulekeuze ?? undefined }, herkomst);
 }
 
+// ---------------------------------------------------------------------------
+// Voorbeeld of assistent
+// ---------------------------------------------------------------------------
+// Boven de tabbladen toont Nextcloud een voorbeeld van het bestand (tot 250 px
+// hoog). Samen met de assistent past dat niet in beeld; daarom toont het
+// tabblad één van de twee, met een knop om te wisselen. De keuze blijft bewaard.
+
+const VOORBEELD_SLEUTEL = "officeassistent.voorbeeld";
+const VERBORGEN = "oa-zonder-voorbeeld";
+
+function voorbeeldGekozen(): boolean {
+  try {
+    return localStorage.getItem(VOORBEELD_SLEUTEL) === "ja";
+  } catch {
+    return false;
+  }
+}
+
+function bewaarVoorbeeld(ja: boolean) {
+  try {
+    if (ja) localStorage.setItem(VOORBEELD_SLEUTEL, "ja");
+    else localStorage.removeItem(VOORBEELD_SLEUTEL);
+  } catch {
+    /* geen opslag: alleen voor nu */
+  }
+}
+
+if (!document.getElementById("officeassistent-stijl")) {
+  const st = document.createElement("style");
+  st.id = "officeassistent-stijl";
+  st.textContent = `
+.app-sidebar.${VERBORGEN} .app-sidebar-header__figure { display: none !important; }
+.app-sidebar.${VERBORGEN} .app-sidebar-header__desc { padding-inline-end: calc(var(--default-clickable-area, 34px) + var(--app-sidebar-close-button-offset, 8px) + 4px) !important; }
+officeassistent-zijbalk { display: flex; flex-direction: column; }
+officeassistent-zijbalk .oa-wissel { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 2px 4px 4px; }
+officeassistent-zijbalk .oa-wissel span { color: var(--color-text-maxcontrast); font-size: 0.9em; margin-inline-end: auto; }
+officeassistent-zijbalk .oa-wissel button { min-height: 30px; padding: 2px 10px; border-radius: var(--border-radius-element, 8px); border: 1px solid var(--color-border-maxcontrast); background: var(--color-main-background); color: var(--color-main-text); cursor: pointer; font: inherit; }
+officeassistent-zijbalk .oa-wissel button:hover { background: var(--color-background-hover); }
+officeassistent-zijbalk .oa-wissel button:focus-visible { outline: 2px solid var(--color-primary-element); outline-offset: 2px; }
+officeassistent-zijbalk iframe { border: 0; width: 100%; display: block; flex: none; }
+`;
+  document.head.append(st);
+}
+
 class Zijbalk extends HTMLElement {
   private _node: INode | null = null;
-  active = false;
+  private _actief = false;
+  private knop: HTMLButtonElement | null = null;
+  private uitleg: HTMLSpanElement | null = null;
+  private waarnemer: ResizeObserver | null = null;
+  private readonly pas = () => this.pasHoogteAan();
 
   set node(n: INode) {
     this._node = n;
@@ -339,30 +387,104 @@ class Zijbalk extends HTMLElement {
     const meer = laatsteSelectie.some((x) => x.source === n.source) ? laatsteSelectie : [];
     if (!meer.length) laatsteSelectie = [];
     kies(n, meer);
+    // Een ander bestand heeft misschien wel of geen voorbeeld.
+    requestAnimationFrame(() => this.toon());
   }
   get node(): INode {
     return this._node!;
   }
 
+  // Nextcloud zet dit op true als dit tabblad het actieve is.
+  set active(ja: boolean) {
+    this._actief = ja;
+    this.toon();
+  }
+  get active(): boolean {
+    return this._actief;
+  }
+
+  private zijbalk(): HTMLElement | null {
+    return this.closest<HTMLElement>(".app-sidebar") ?? document.querySelector<HTMLElement>(".app-sidebar");
+  }
+
+  /** Voorbeeld of assistent tonen, naar de keuze van de medewerker; alleen zolang dit tabblad actief is. */
+  private toon() {
+    const balk = this.zijbalk();
+    const voorbeeld = voorbeeldGekozen();
+    const verberg = this._actief && this.isConnected && !voorbeeld;
+    balk?.classList.toggle(VERBORGEN, verberg);
+    const heeftVoorbeeld = !!balk?.querySelector(".app-sidebar-header__figure");
+    if (this.knop) {
+      this.knop.hidden = !heeftVoorbeeld;
+      this.knop.textContent = voorbeeld ? "Assistent tonen" : "Voorbeeld tonen";
+      this.knop.setAttribute("aria-pressed", String(voorbeeld));
+    }
+    if (this.uitleg) {
+      this.uitleg.hidden = !(heeftVoorbeeld && voorbeeld);
+      this.uitleg.textContent = "Het voorbeeld staat boven.";
+    }
+    if (frame && this.contains(frame)) frame.style.display = heeftVoorbeeld && voorbeeld ? "none" : "block";
+    requestAnimationFrame(this.pas);
+  }
+
+  /** De assistent vult de ruimte tot onder in de zijbalk, en niet verder. */
+  private pasHoogteAan() {
+    if (!frame || !this.contains(frame) || frame.style.display === "none") return;
+    const balk = this.zijbalk();
+    const onder = Math.min(window.innerHeight, balk ? balk.getBoundingClientRect().bottom : window.innerHeight);
+    const boven = frame.getBoundingClientRect().top;
+    frame.style.height = `${Math.max(320, Math.floor(onder - boven - 4))}px`;
+  }
+
   connectedCallback() {
-    if (this.querySelector("iframe")) return;
-    this.style.cssText = "display:block;height:100%;min-height:calc(100vh - 220px)";
+    if (this.querySelector("iframe")) {
+      this.toon();
+      return;
+    }
     if (!basis) {
       this.innerHTML = '<p style="padding:12px">Het adres van de Office Assistent is niet ingesteld. Vraag de beheerder: <code>occ config:app:set officeassistent basis --value=https://oa.…</code></p>';
       return;
     }
+    const balk = document.createElement("div");
+    balk.className = "oa-wissel";
+    this.uitleg = document.createElement("span");
+    this.knop = document.createElement("button");
+    this.knop.type = "button";
+    this.knop.title = "Wissel tussen het voorbeeld van het bestand en de assistent";
+    this.knop.addEventListener("click", () => {
+      bewaarVoorbeeld(!voorbeeldGekozen());
+      this.toon();
+    });
+    balk.append(this.uitleg, this.knop);
+
     const f = document.createElement("iframe");
     const hash = new URLSearchParams({ brug: "bericht", ouder: location.origin, ...(modulekeuze ? { module: modulekeuze } : {}) });
     f.src = `${basis}/verkenner#${hash}`;
     f.title = "Office Assistent";
     f.allow = "clipboard-write";
-    f.style.cssText = "border:0;width:100%;height:100%;min-height:calc(100vh - 220px);display:block";
-    this.append(f);
+    f.style.height = "calc(100vh - 220px)";
+    this.append(balk, f);
     frame = f;
+
+    window.addEventListener("resize", this.pas);
+    const zb = this.zijbalk();
+    if (zb && "ResizeObserver" in window) {
+      // De kop van de zijbalk verandert van hoogte (ander bestand, wel of geen voorbeeld).
+      this.waarnemer = new ResizeObserver(() => this.toon());
+      const kop = zb.querySelector(".app-sidebar-header");
+      if (kop) this.waarnemer.observe(kop);
+      this.waarnemer.observe(zb);
+    }
+    this.toon();
   }
 
   disconnectedCallback() {
     if (frame && this.contains(frame)) frame = null;
+    this.zijbalk()?.classList.remove(VERBORGEN);
+    document.querySelector(".app-sidebar")?.classList.remove(VERBORGEN);
+    window.removeEventListener("resize", this.pas);
+    this.waarnemer?.disconnect();
+    this.waarnemer = null;
   }
 }
 

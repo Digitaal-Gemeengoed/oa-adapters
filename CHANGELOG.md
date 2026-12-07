@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.38.1 — 2026-12-07
+
+- Nextcloud-app 0.1.3: voorbeeld óf assistent. Boven de tabbladen toont Nextcloud een voorbeeld van het bestand (tot 250 px hoog); samen met de assistent paste dat niet in beeld.
+  - Op het tabblad Assistent is het voorbeeld nu verborgen. De knop *Voorbeeld tonen* wisselt naar het voorbeeld; *Assistent tonen* wisselt terug. De keuze blijft bewaard in de browser.
+  - Op de andere tabbladen (Delen, Activiteit, Versies) staat het voorbeeld er gewoon.
+  - De knop staat er alleen als het bestand een voorbeeld heeft.
+  - De assistent is nu precies zo hoog als de ruimte tot onder in de zijbalk, ook bij een ander venster of bestand.
+
 ## 0.38.0 — 2026-12-02
 
 - Verkenner (Nemo 0.9.0, Windows 0.2.0): de brug zoekt op naam in de eigen map en op de gekoppelde schijven (`GET /zoek`), begrensd in tijd en aantal. De module Zoeken staat erbij.

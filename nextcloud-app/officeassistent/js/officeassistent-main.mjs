@@ -1215,11 +1215,11 @@ var K = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i, de = {
 	kenmerken: "oa-kenmerken"
 }, fe = {
 	async selectie() {
-		let e = Y;
+		let e = J;
 		if (!e) return {
-			programma: he(),
+			programma: ge(),
 			os: navigator.platform,
-			module: X,
+			module: Y,
 			items: []
 		};
 		let t;
@@ -1231,9 +1231,9 @@ var K = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i, de = {
 			t = n.slice(1).filter((e) => r.has(e.id));
 		} else t = await H(e.node.source, 0);
 		for (let t of [e.node, ...e.meer]) t.fileid && z.set(String(t.fileid), t);
-		let n = X;
-		return X = null, {
-			programma: he(),
+		let n = Y;
+		return Y = null, {
+			programma: ge(),
 			os: navigator.platform,
 			module: n,
 			items: t.map(q)
@@ -1301,10 +1301,10 @@ var K = /\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|pdf|txt|md|csv)$/i, de = {
 		i && n("files:node:deleted", i);
 	},
 	async tonen(e) {
-		J(G(e), !1);
+		he(G(e), !1);
 	},
 	async openen(e) {
-		J(G(e), !0);
+		he(G(e), !0);
 	},
 	async zoek(e, t, n) {
 		let r = Math.min(Math.max(Number(n) || 50, 1), 200), i = await le(e.map((e) => String(e).toLowerCase()).filter(Boolean).slice(0, 10), r + 1), a = t.map((e) => String(e).toLowerCase()).filter(Boolean);
@@ -1345,7 +1345,7 @@ function me(e, t) {
 		r.update(t), n("files:node:updated", r);
 	} catch {}
 }
-function J(e, t) {
+function he(e, t) {
 	let n = window.OCP?.Files?.Router, r = {
 		dir: e.isMap ? `${e.map}/${e.naam}`.replace(/^\/\//, "/") : e.map,
 		...t && !e.isMap ? { openfile: "true" } : {}
@@ -1355,16 +1355,16 @@ function J(e, t) {
 		fileid: e.id
 	}, r) : location.href = `${window.OC?.webroot ?? ""}/index.php/f/${e.id}${t ? "?openfile=true" : ""}`;
 }
-function he() {
+function ge() {
 	let e = window.OC?.config;
 	return `Nextcloud ${e?.versionstring ?? e?.version ?? ""} (Bestanden)`.replace(/\s+/g, " ");
 }
-var Y = null, X = null, Z = [], Q = null;
+var J = null, Y = null, X = [], Z = null;
 window.addEventListener("message", async (e) => {
-	if (!Q || e.source !== Q.contentWindow || e.origin !== N) return;
+	if (!Z || e.source !== Z.contentWindow || e.origin !== N) return;
 	let t = e.data;
 	if (t?.oa !== "bron" || typeof t.id != "number" || !t.methode || !(t.methode in fe)) return;
-	let n = (e, n = []) => Q?.contentWindow?.postMessage({
+	let n = (e, n = []) => Z?.contentWindow?.postMessage({
 		oa: "bron-antwoord",
 		id: t.id,
 		...e
@@ -1383,42 +1383,107 @@ window.addEventListener("message", async (e) => {
 		});
 	}
 });
-function ge(e, t = []) {
-	let n = Y && Y.node.source === e.source && Y.meer.length === t.length && Y.meer.every((e, n) => e.source === t[n]?.source);
-	Y = {
+function _e(e, t = []) {
+	let n = J && J.node.source === e.source && J.meer.length === t.length && J.meer.every((e, n) => e.source === t[n]?.source);
+	J = {
 		node: e,
 		meer: t
-	}, (!n || X) && Q?.contentWindow?.postMessage({
+	}, (!n || Y) && Z?.contentWindow?.postMessage({
 		oa: "selectie",
-		module: X ?? void 0
+		module: Y ?? void 0
 	}, N);
 }
-var _e = class extends HTMLElement {
+var ve = "officeassistent.voorbeeld", Q = "oa-zonder-voorbeeld";
+function ye() {
+	try {
+		return localStorage.getItem(ve) === "ja";
+	} catch {
+		return !1;
+	}
+}
+function be(e) {
+	try {
+		e ? localStorage.setItem(ve, "ja") : localStorage.removeItem(ve);
+	} catch {}
+}
+if (!document.getElementById("officeassistent-stijl")) {
+	let e = document.createElement("style");
+	e.id = "officeassistent-stijl", e.textContent = `
+.app-sidebar.${Q} .app-sidebar-header__figure { display: none !important; }
+.app-sidebar.${Q} .app-sidebar-header__desc { padding-inline-end: calc(var(--default-clickable-area, 34px) + var(--app-sidebar-close-button-offset, 8px) + 4px) !important; }
+officeassistent-zijbalk { display: flex; flex-direction: column; }
+officeassistent-zijbalk .oa-wissel { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 2px 4px 4px; }
+officeassistent-zijbalk .oa-wissel span { color: var(--color-text-maxcontrast); font-size: 0.9em; margin-inline-end: auto; }
+officeassistent-zijbalk .oa-wissel button { min-height: 30px; padding: 2px 10px; border-radius: var(--border-radius-element, 8px); border: 1px solid var(--color-border-maxcontrast); background: var(--color-main-background); color: var(--color-main-text); cursor: pointer; font: inherit; }
+officeassistent-zijbalk .oa-wissel button:hover { background: var(--color-background-hover); }
+officeassistent-zijbalk .oa-wissel button:focus-visible { outline: 2px solid var(--color-primary-element); outline-offset: 2px; }
+officeassistent-zijbalk iframe { border: 0; width: 100%; display: block; flex: none; }
+`, document.head.append(e);
+}
+var xe = class extends HTMLElement {
 	_node = null;
-	active = !1;
+	_actief = !1;
+	knop = null;
+	uitleg = null;
+	waarnemer = null;
+	pas = () => this.pasHoogteAan();
 	set node(e) {
 		this._node = e;
-		let t = Z.some((t) => t.source === e.source) ? Z : [];
-		t.length || (Z = []), ge(e, t);
+		let t = X.some((t) => t.source === e.source) ? X : [];
+		t.length || (X = []), _e(e, t), requestAnimationFrame(() => this.toon());
 	}
 	get node() {
 		return this._node;
 	}
+	set active(e) {
+		this._actief = e, this.toon();
+	}
+	get active() {
+		return this._actief;
+	}
+	zijbalk() {
+		return this.closest(".app-sidebar") ?? document.querySelector(".app-sidebar");
+	}
+	toon() {
+		let e = this.zijbalk(), t = ye(), n = this._actief && this.isConnected && !t;
+		e?.classList.toggle(Q, n);
+		let r = !!e?.querySelector(".app-sidebar-header__figure");
+		this.knop && (this.knop.hidden = !r, this.knop.textContent = t ? "Assistent tonen" : "Voorbeeld tonen", this.knop.setAttribute("aria-pressed", String(t))), this.uitleg && (this.uitleg.hidden = !(r && t), this.uitleg.textContent = "Het voorbeeld staat boven."), Z && this.contains(Z) && (Z.style.display = r && t ? "none" : "block"), requestAnimationFrame(this.pas);
+	}
+	pasHoogteAan() {
+		if (!Z || !this.contains(Z) || Z.style.display === "none") return;
+		let e = this.zijbalk(), t = Math.min(window.innerHeight, e ? e.getBoundingClientRect().bottom : window.innerHeight), n = Z.getBoundingClientRect().top;
+		Z.style.height = `${Math.max(320, Math.floor(t - n - 4))}px`;
+	}
 	connectedCallback() {
-		if (this.querySelector("iframe")) return;
-		if (this.style.cssText = "display:block;height:100%;min-height:calc(100vh - 220px)", !M) {
+		if (this.querySelector("iframe")) {
+			this.toon();
+			return;
+		}
+		if (!M) {
 			this.innerHTML = "<p style=\"padding:12px\">Het adres van de Office Assistent is niet ingesteld. Vraag de beheerder: <code>occ config:app:set officeassistent basis --value=https://oa.…</code></p>";
 			return;
 		}
-		let e = document.createElement("iframe");
-		e.src = `${M}/verkenner#${new URLSearchParams({
+		let e = document.createElement("div");
+		e.className = "oa-wissel", this.uitleg = document.createElement("span"), this.knop = document.createElement("button"), this.knop.type = "button", this.knop.title = "Wissel tussen het voorbeeld van het bestand en de assistent", this.knop.addEventListener("click", () => {
+			be(!ye()), this.toon();
+		}), e.append(this.uitleg, this.knop);
+		let t = document.createElement("iframe");
+		t.src = `${M}/verkenner#${new URLSearchParams({
 			brug: "bericht",
 			ouder: location.origin,
-			...X ? { module: X } : {}
-		})}`, e.title = "Office Assistent", e.allow = "clipboard-write", e.style.cssText = "border:0;width:100%;height:100%;min-height:calc(100vh - 220px);display:block", this.append(e), Q = e;
+			...Y ? { module: Y } : {}
+		})}`, t.title = "Office Assistent", t.allow = "clipboard-write", t.style.height = "calc(100vh - 220px)", this.append(e, t), Z = t, window.addEventListener("resize", this.pas);
+		let n = this.zijbalk();
+		if (n && "ResizeObserver" in window) {
+			this.waarnemer = new ResizeObserver(() => this.toon());
+			let e = n.querySelector(".app-sidebar-header");
+			e && this.waarnemer.observe(e), this.waarnemer.observe(n);
+		}
+		this.toon();
 	}
 	disconnectedCallback() {
-		Q && this.contains(Q) && (Q = null);
+		Z && this.contains(Z) && (Z = null), this.zijbalk()?.classList.remove(Q), document.querySelector(".app-sidebar")?.classList.remove(Q), window.removeEventListener("resize", this.pas), this.waarnemer?.disconnect(), this.waarnemer = null;
 	}
 };
 w({
@@ -1429,20 +1494,20 @@ w({
 	tagName: "officeassistent-zijbalk",
 	enabled: ({ node: e }) => e.type === _.Folder || K.test(e.basename),
 	async onInit() {
-		customElements.get("officeassistent-zijbalk") || customElements.define("officeassistent-zijbalk", _e);
+		customElements.get("officeassistent-zijbalk") || customElements.define("officeassistent-zijbalk", xe);
 	}
 });
 function $(e, t) {
-	X = t, Z = e.length > 1 ? e : [];
+	Y = t, X = e.length > 1 ? e : [];
 	let n = oe(), r = e[0];
-	n.isOpen && n.node?.source === r.source ? (n.setActiveTab(j), ge(r, Z)) : n.open(r, j);
+	n.isOpen && n.node?.source === r.source ? (n.setActiveTab(j), _e(r, X)) : n.open(r, j);
 }
-var ve = (e) => e.length > 0 && e.every((e) => e.type === _.Folder || K.test(e.basename));
+var Se = (e) => e.length > 0 && e.every((e) => e.type === _.Folder || K.test(e.basename));
 g({
 	id: "officeassistent",
 	displayName: () => "Office Assistent",
 	iconSvgInline: () => P,
-	enabled: ({ nodes: e }) => !!M && ve(e),
+	enabled: ({ nodes: e }) => !!M && Se(e),
 	order: 25,
 	exec: async () => null
 });
@@ -1472,7 +1537,7 @@ for (let [e, t, n] of [
 	parent: "officeassistent",
 	displayName: () => t,
 	iconSvgInline: () => P,
-	enabled: ({ nodes: e }) => !!M && ve(e),
+	enabled: ({ nodes: e }) => !!M && Se(e),
 	exec: async ({ nodes: e }) => ($(e, n), null),
 	execBatch: async ({ nodes: e }) => ($(e, n), e.map(() => null))
 });
