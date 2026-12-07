@@ -1,0 +1,34 @@
+# Servicemenu voor Dolphin (KDE): de Office Assistent in het rechtermuismenu.
+# installeer.sh vult @BIN@ in en zet het in ~/.local/share/kio/servicemenus/
+# (uitvoerbaar: Plasma 6 slaat een servicemenu zonder uitvoerrecht over).
+# Dolphin heeft geen plek voor een eigen paneel of eigen kolommen: de
+# assistent opent in het eigen venster naast Dolphin.
+[Desktop Entry]
+Type=Service
+ServiceTypes=KonqPopupMenu/Plugin
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-word.document.macroEnabled.12;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.ms-powerpoint.presentation.macroEnabled.12;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/pdf;text/plain;text/markdown;text/csv;inode/directory;
+Actions=openen;metadateren;classificeren;workflow;
+X-KDE-Submenu=Office Assistent
+X-KDE-Submenu[nl]=Office Assistent
+Icon=oa-verkenner
+
+[Desktop Action openen]
+Name=Assistent openen
+Icon=oa-verkenner
+Exec=@BIN@/oa-verkenner %F
+
+[Desktop Action metadateren]
+Name=Metadateren
+Icon=document-properties
+Exec=@BIN@/oa-verkenner --module meta %F
+
+[Desktop Action classificeren]
+Name=Classificeren
+Icon=view-list-details
+Exec=@BIN@/oa-verkenner --module clas %F
+
+[Desktop Action workflow]
+Name=Workflow
+Icon=view-task
+Exec=@BIN@/oa-verkenner --module flow %F

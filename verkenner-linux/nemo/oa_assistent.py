@@ -2,7 +2,7 @@
 """De Office Assistent in Nemo (nemo-python).
 
 - Rechtermuismenu: Office Assistent → Assistent openen, Metadateren,
-  Classificeren; op de achtergrond van een map: de assistent voor de map.
+  Classificeren, Workflow; op de achtergrond van een map: de assistent voor de map.
 - Tabblad *Office Assistent* in Eigenschappen: wat het platform over het
   bestand weet, met knoppen naar de assistent.
 - Emblemen en kolommen: in het platform, vergrendeld, geanonimiseerd;
@@ -20,7 +20,6 @@ weet, schrijft het assistentvenster (oa-verkenner) bij het bestand.
 """
 
 import os
-import subprocess
 import sys
 import threading
 
@@ -37,6 +36,7 @@ if LIB not in sys.path:
 
 from oa_verkenner import bestanden as b  # noqa: E402
 from oa_verkenner import instellingen  # noqa: E402
+from oa_verkenner import weergave  # noqa: E402
 
 try:  # Tekentjes achter de naam in de lijstweergave (alleen Nemo); lukt het niet, dan blijft alles verder werken.
     from oa_verkenner import tekentjes  # noqa: E402
@@ -44,44 +44,10 @@ except Exception:  # noqa: BLE001
     tekentjes = None
 
 PROGRAMMA = os.environ.get("OA_VERKENNER_PROGRAMMA") or ("@BIN@/oa-verkenner" if not "@BIN@".startswith("@") else os.path.join(os.path.expanduser("~"), ".local", "bin", "oa-verkenner"))
-EMBLEEM = {
-    "platform": "emblem-oa-platform", "vergrendeld": "emblem-oa-vergrendeld", "geanonimiseerd": "emblem-oa-geanonimiseerd", "persoonlijk": "emblem-oa-persoonlijk",
-    "vernietigd": "emblem-oa-vernietigd",
-    # Zoals in de demo.
-    "legalHold": "emblem-oa-legalhold", "bewaartermijn": "emblem-oa-bewaartermijn", "onvolledig": "emblem-oa-metadateren", "vertrouwelijk": "emblem-oa-vertrouwelijk",
-    "voorstellen": "emblem-oa-actie", "ingebruik": "emblem-oa-ingebruik",
-}
-
-
-def _status(k):
-    """De kolom Status: de status van het object als het die heeft (in bewerking, definitief, lopend, afgesloten …), anders wat het is."""
-    if k.get("vernietigd"):
-        return k["vernietigd"]
-    if not k.get("identificatie"):
-        return ""
-    if k.get("status"):
-        return k["status"]
-    if k.get("persoonlijk"):
-        return "persoonlijk"
-    if k.get("onvolledig"):
-        return "nog metadateren"
-    return "zakelijk"
-
-
-def _lock(k, wie):
-    """De kolom Lock: wat het object nu vastzet. In gebruik (een kantoorprogramma heeft het open), vergrendeld (de status), legal hold, en de bewaartermijn (Object Lock)."""
-    delen = []
-    if wie:
-        delen.append("in gebruik door %s" % wie)
-    if k.get("vernietigd"):
-        return " · ".join(delen)
-    if k.get("vergrendeld"):
-        delen.append("vergrendeld" + (" (%s)" % k["status"] if k.get("status") else ""))
-    if k.get("legalHold"):
-        delen.append("legal hold")
-    if k.get("bewaartermijn"):
-        delen.append("bewaartermijn")
-    return " · ".join(delen)
+EMBLEEM = weergave.EMBLEEM
+_status = weergave.status
+_lock = weergave.lock
+_datum = weergave.datum
 
 
 def _pad(bestand):
@@ -99,12 +65,10 @@ def _relevant(pad):
 
 
 def start(paden, module=None):
-    opdracht = [PROGRAMMA] + (["--module", module] if module else []) + list(paden)
-    try:
-        subprocess.Popen(opdracht, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError as e:
+    fout = weergave.start(PROGRAMMA, paden, module)
+    if fout:
         d = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE, text="Office Assistent")
-        d.format_secondary_text("Het assistentvenster kon niet worden gestart (%s). Installeer de verkenner opnieuw." % e.strerror)
+        d.format_secondary_text(fout)
         d.run()
         d.destroy()
 
@@ -145,16 +109,6 @@ def assistent(window, paden, module=None):
     start(paden, module)
 
 
-def _datum(w):
-    if not w:
-        return ""
-    if w == "blijvend":
-        return "blijvend bewaren"
-    if len(w) >= 10 and w[4] == "-":
-        return "%s-%s-%s" % (w[8:10], w[5:7], w[0:4])
-    return w
-
-
 class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nemo.ColumnProvider, Nemo.PropertyPageProvider, Nemo.LocationWidgetProvider, Nemo.NameAndDescProvider):
     def __init__(self):
         super().__init__()
@@ -173,11 +127,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
         hoofd = Nemo.MenuItem(name="OfficeAssistent::Menu", label="Office Assistent", tip="De Office Assistent bij deze bestanden", icon="oa-verkenner")
         sub = Nemo.Menu()
         hoofd.set_submenu(sub)
-        for naam, label, module, tip in (
-            ("Openen", "Assistent openen", None, "Overzicht: in het platform, versie, status"),
-            ("Metadateren", "Metadateren", "meta", "Kenmerken van het stuk invullen"),
-            ("Classificeren", "Classificeren", "clas", "Selectielijst en bewaartermijn"),
-        ):
+        for naam, label, module, tip in weergave.MENU:
             item = Nemo.MenuItem(name="OfficeAssistent::%s" % naam, label=label, tip=tip, icon="")
             item.connect("activate", lambda _i, m=module: assistent(window, paden, m))
             sub.append_item(item)
@@ -194,15 +144,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
     # -- Emblemen en kolommen ------------------------------------------------
 
     def get_columns(self):
-        return (
-            Nemo.Column(name="OfficeAssistent::objecttype", attribute="oa_objecttype", label="Objecttype", description="Het objecttype in het platform van de Office Assistent"),
-            Nemo.Column(name="OfficeAssistent::status", attribute="oa_status", label="Status (OA)", description="De status van het object in het platform: in bewerking, definitief, lopend, afgesloten … (of zakelijk, persoonlijk, nog metadateren)"),
-            Nemo.Column(name="OfficeAssistent::lock", attribute="oa_lock", label="Lock", description="Wat het object vastzet: in gebruik, vergrendeld, legal hold, bewaartermijn"),
-            Nemo.Column(name="OfficeAssistent::classificatie", attribute="oa_classificatie", label="Classificatie", description="Resultaat uit de selectielijst"),
-            Nemo.Column(name="OfficeAssistent::bewaren", attribute="oa_bewaren", label="Bewaring", description="Archiefactiedatum, blijvend bewaren, of de termijn als die nog niet is ingegaan"),
-            Nemo.Column(name="OfficeAssistent::kenmerk", attribute="oa_kenmerk", label="Kenmerk", description="Zaaknummer of dossierkenmerk"),
-            Nemo.Column(name="OfficeAssistent::door", attribute="oa_door", label="Gewijzigd door (OA)", description="Wie het laatst iets vastlegde in het platform"),
-        )
+        return tuple(Nemo.Column(name="OfficeAssistent::%s" % naam, attribute=attr, label=label, description=uitleg) for naam, attr, label, uitleg in weergave.KOLOMMEN)
 
     def update_file_info(self, bestand):
         pad = _pad(bestand)
@@ -234,30 +176,13 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
                 wie = b.in_gebruik(pad)
             except Exception:  # noqa: BLE001
                 wie = None
-        if wie:
-            bestand.add_emblem(EMBLEEM["ingebruik"])
-        if k.get("vernietigd"):
-            # In het platform vernietigd of overgebracht: deze kopie hoort er niet meer.
-            bestand.add_emblem(EMBLEEM["vernietigd"])
-        elif k.get("identificatie"):
-            # Op het pictogram alleen het belangrijkste (ook voor de pictogramweergave); de rest staat als tekentjes achter de naam.
-            for soort in ("legalHold", "vergrendeld", "persoonlijk"):
-                if k.get(soort):
-                    bestand.add_emblem(EMBLEEM[soort])
-            if not tekentjes:
-                for soort in ("voorstellen", "onvolledig", "vertrouwelijk", "bewaartermijn", "geanonimiseerd"):
-                    if k.get(soort):
-                        bestand.add_emblem(EMBLEEM[soort])
-            bestand.add_emblem(EMBLEEM["platform"])
+        # Op het pictogram alleen het belangrijkste (ook voor de pictogramweergave); met tekentjes staat de rest achter de naam.
+        for embleem in weergave.emblemen(k, wie, alles=not tekentjes):
+            bestand.add_emblem(embleem)
         if tekentjes:
             tekentjes.onthoud(bestand.get_uri(), k, wie)
-        bestand.add_string_attribute("oa_objecttype", k.get("objecttype") or "")
-        bestand.add_string_attribute("oa_status", _status(k))
-        bestand.add_string_attribute("oa_lock", _lock(k, wie))
-        bestand.add_string_attribute("oa_classificatie", k.get("classificatie") or "")
-        bestand.add_string_attribute("oa_bewaren", _datum(k.get("bewarenTot")))
-        bestand.add_string_attribute("oa_kenmerk", k.get("kenmerk") or "")
-        bestand.add_string_attribute("oa_door", k.get("gewijzigdDoor") or "")
+        for attr, waarde in weergave.attributen(k, wie).items():
+            bestand.add_string_attribute(attr, waarde)
         return Nemo.OperationResult.COMPLETE
 
     # -- Tabblad in Eigenschappen --------------------------------------------
@@ -287,21 +212,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
             kop.set_markup("<b>Nog niet in het platform</b>\nKies <i>Assistent openen</i> om het bestand vast te leggen, te metadateren en te classificeren.")
         vak.pack_start(kop, False, False, 0)
         rooster = Gtk.Grid(column_spacing=16, row_spacing=6)
-        rijen = [
-            ("Titel", st.get("titel")),
-            ("Objecttype", k.get("objecttype")),
-            ("Versie", str(k["versie"]) if k.get("versie") else None),
-            ("Status", _status(k) or None),
-            ("Lock", _lock(k, b.in_gebruik(pad)) or None),
-            ("Classificatie", k.get("classificatie")),
-            ("Bewaring", _datum(k.get("bewarenTot"))),
-            ("Kenmerk", k.get("kenmerk")),
-            ("Gewijzigd door", k.get("gewijzigdDoor")),
-            ("Vergrendeld", "ja: wijzigen alleen via een voorstel" if k.get("vergrendeld") else None),
-            ("Geanonimiseerd", "ja, de nieuwste versie" if k.get("geanonimiseerd") else None),
-            ("Aard", "persoonlijk (buiten het archief)" if k.get("persoonlijk") else None),
-            ("Identificatie", k.get("identificatie")),
-        ]
+        rijen = weergave.eigenschappen(k, st, b.in_gebruik(pad))
         r = 0
         for naam, waarde in rijen:
             if not waarde:
@@ -317,7 +228,7 @@ class OfficeAssistent(GObject.GObject, Nemo.MenuProvider, Nemo.InfoProvider, Nem
         if k.get("bijgewerkt"):
             vak.pack_start(Gtk.Label(label="Bijgewerkt door de assistent op %s." % _datum(k["bijgewerkt"][:10]), xalign=0), False, False, 0)
         knoppen = Gtk.Box(spacing=6)
-        for label, module in (("Assistent openen", None), ("Metadateren", "meta"), ("Classificeren", "clas")):
+        for _naam, label, module, _tip in weergave.MENU:
             knop = Gtk.Button(label=label)
             knop.connect("clicked", lambda _k, m=module: assistent(None, [pad], m))
             knoppen.pack_start(knop, False, False, 0)

@@ -1,5 +1,15 @@
 # Wijzigingen
 
+## 0.39.0 — 2026-12-07
+
+- Verkenner 0.10.0: ook voor **Nautilus** (Bestanden van GNOME en Ubuntu) en **Dolphin** (KDE Plasma).
+  - Nautilus (nautilus-python 4, Nautilus 43 en later): het menu Office Assistent (Assistent openen, Metadateren, Classificeren, Workflow), dezelfde kolommen en emblemen als in Nemo, en een blok *Office Assistent* in Eigenschappen. De assistent opent in het eigen venster: Nautilus laat geen paneel of balk in het venster toe.
+  - Dolphin: een servicemenu met dezelfde vier acties, in `~/.local/share/kio/servicemenus/` (uitvoerbaar, voor Plasma 6). Geen kolommen; emblemen vragen een C++-plugin en volgen alleen als daar vraag naar is.
+  - `installeer.sh` installeert voor elke verkenner die op de computer staat; `OA_VERKENNERS` beperkt dat. Nemo is niet meer verplicht.
+  - *Toon in de verkenner* opent de verkenner van het bureaublad (Dolphin, Nautilus of Nemo) met het bestand geselecteerd; de registratie noemt die verkenner.
+  - Het assistentvenster kent ook de modules Workflow en Zoeken (`--module flow`, `--module zoek`); in Nemo staat Workflow nu ook in het menu.
+  - Wat de uitbreidingen tonen staat in `oa_verkenner/weergave.py`, gedeeld door Nemo en Nautilus.
+
 ## 0.38.1 — 2026-12-07
 
 - Nextcloud-app 0.1.3: voorbeeld óf assistent. Boven de tabbladen toont Nextcloud een voorbeeld van het bestand (tot 250 px hoog); samen met de assistent paste dat niet in beeld.

@@ -7,7 +7,7 @@ venster draait hetzelfde webpaneel als in de editors, van de integratielaag,
 in een WebKitGTK-webweergave met een eigen opslag voor de sessie (inloggen
 zoals in de browser, met Keycloak en de tweede factor).
 
-Gebruik: oa-verkenner [--module ovz|meta|clas] PAD…
+Gebruik: oa-verkenner [--module ovz|meta|clas|flow|zoek] PAD…
 """
 
 import os
@@ -23,11 +23,11 @@ from oa_verkenner.brug import Brug  # noqa: E402
 from oa_verkenner.web import Paneelweergave  # noqa: E402
 
 APP_ID = "nl.digitaalgemeengoed.OaVerkenner"
-MODULES = {"ovz", "meta", "clas", "help"}
+MODULES = {"ovz", "meta", "clas", "flow", "zoek", "help"}
 
 
 class Venster(Gtk.ApplicationWindow):
-    """Het eigen venster naast de verkenner (als het paneel in Nemo zelf niet kan)."""
+    """Het eigen venster naast de verkenner (Dolphin, Nautilus, of Nemo als het paneel in Nemo zelf niet kan)."""
 
     def __init__(self, app, basis, brug):
         super().__init__(application=app, title="Office Assistent")

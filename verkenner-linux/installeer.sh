@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# De Office Assistent in de verkenner (Nemo) installeren, voor jezelf (geen sudo
-# nodig, behalve om ontbrekende pakketten te installeren).
+# De Office Assistent in de verkenner installeren, voor jezelf (geen sudo nodig,
+# behalve om ontbrekende pakketten te installeren). Voor elke verkenner die op
+# deze computer staat:
+#   Nemo (Cinnamon, Linux Mint)  menu, kolommen, emblemen, balk en het paneel in Nemo
+#   Nautilus (GNOME, Ubuntu)     menu, kolommen, emblemen, Eigenschappen; paneel in eigen venster
+#   Dolphin (KDE Plasma)         menu (servicemenu); paneel in eigen venster
 #
 #   ./installeer.sh            installeren of bijwerken
 #   ./verwijder.sh             weer weghalen
@@ -15,10 +19,28 @@ let_op() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 
 echo "Office Assistent in de verkenner $(cat "$HIER/versie.txt")"
 
-# Nodig: Nemo met Python-uitbreidingen, en GTK met WebKitGTK voor het assistentvenster.
+# Welke verkenners staan er? Ten minste één van Nemo, Nautilus en Dolphin.
+# Met OA_VERKENNERS="nautilus dolphin" kies je zelf (bijvoorbeeld in een beheerscript).
+NEMO=0; NAUTILUS=0; DOLPHIN=0
+kies() { [ -z "${OA_VERKENNERS:-}" ] || [[ " $OA_VERKENNERS " == *" $1 "* ]]; }
+kies nemo && command -v nemo >/dev/null && NEMO=1
+kies nautilus && command -v nautilus >/dev/null && NAUTILUS=1
+kies dolphin && command -v dolphin >/dev/null && DOLPHIN=1
+if [ $((NEMO + NAUTILUS + DOLPHIN)) -eq 0 ]; then
+  echo "  Geen Nemo, Nautilus of Dolphin gevonden. Installeer eerst de verkenner van je bureaublad."; exit 1
+fi
+heeft_pakket() { dpkg -s "$1" >/dev/null 2>&1 || rpm -q "$1" >/dev/null 2>&1; }
+
+# Nodig: de Python-uitbreidingen van Nemo en Nautilus (Dolphin heeft niets extra nodig),
+# en GTK met WebKitGTK voor het assistentvenster.
 ontbreekt=()
-command -v nemo >/dev/null || ontbreekt+=(nemo)
-[ -d /usr/share/nemo-python ] || dpkg -s nemo-python >/dev/null 2>&1 || ontbreekt+=(nemo-python)
+if [ $NEMO = 1 ]; then
+  [ -d /usr/share/nemo-python ] || heeft_pakket nemo-python || ontbreekt+=(nemo-python)
+fi
+if [ $NAUTILUS = 1 ]; then
+  ls /usr/lib/*/nautilus/extensions-4/libnautilus-python.so /usr/lib*/nautilus/extensions-4/libnautilus-python.so >/dev/null 2>&1 \
+    || heeft_pakket python3-nautilus || heeft_pakket nautilus-python || ontbreekt+=(python3-nautilus)
+fi
 # Een Python die GTK en WebKitGTK kan laden (de systeem-Python; OA_PYTHON gaat voor).
 kies_python() {
   for p in ${OA_PYTHON:-} /usr/bin/python3 /usr/bin/python3.12 /usr/bin/python3.13 /usr/bin/python3.11; do
@@ -39,13 +61,14 @@ if [ ${#ontbreekt[@]} -gt 0 ]; then
       echo "  Installeer ze zelf en start dit script opnieuw."; exit 1
     fi
   else
-    echo "  Installeer ze met de pakketbeheerder van je distributie en start dit script opnieuw."; exit 1
+    echo "  Installeer ze met de pakketbeheerder van je distributie en start dit script opnieuw."
+    echo "  (Fedora en openSUSE: nautilus-python, python3-gobject, webkit2gtk4.1, poppler-utils.)"; exit 1
   fi
 fi
 
 PY="${PY:-$(kies_python || true)}"
 [ -n "$PY" ] || { echo "  Geen Python met GTK en WebKitGTK gevonden, ook niet na installeren."; exit 1; }
-mkdir -p "$LIB" "$BIN" "$DATA/nemo-python/extensions" "$DATA/applications" "$DATA/icons/hicolor/scalable/emblems" "$DATA/icons/hicolor/scalable/apps" "$DATA/icons/hicolor/scalable/places"
+mkdir -p "$LIB" "$BIN" "$DATA/applications" "$DATA/icons/hicolor/scalable/emblems" "$DATA/icons/hicolor/scalable/apps" "$DATA/icons/hicolor/scalable/places"
 rm -rf "$LIB/oa_verkenner"
 cp -r "$HIER/oa_verkenner" "$LIB/"
 cp "$HIER/versie.txt" "$HIER/instellingen.json" "$LIB/" 2>/dev/null || cp "$HIER/versie.txt" "$LIB/"
@@ -61,8 +84,22 @@ SCRIPT
 chmod +x "$BIN/oa-verkenner"
 ok "Opdracht oa-verkenner in $BIN"
 
-sed -e "s#@LIB@#$LIB#g" -e "s#@BIN@#$BIN#g" "$HIER/nemo/oa_assistent.py" > "$DATA/nemo-python/extensions/oa_assistent.py"
-ok "Uitbreiding voor Nemo"
+if [ $NEMO = 1 ]; then
+  mkdir -p "$DATA/nemo-python/extensions"
+  sed -e "s#@LIB@#$LIB#g" -e "s#@BIN@#$BIN#g" "$HIER/nemo/oa_assistent.py" > "$DATA/nemo-python/extensions/oa_assistent.py"
+  ok "Uitbreiding voor Nemo"
+fi
+if [ $NAUTILUS = 1 ]; then
+  mkdir -p "$DATA/nautilus-python/extensions"
+  sed -e "s#@LIB@#$LIB#g" -e "s#@BIN@#$BIN#g" "$HIER/nautilus/oa_assistent.py" > "$DATA/nautilus-python/extensions/oa_assistent.py"
+  ok "Uitbreiding voor Nautilus (Bestanden)"
+fi
+if [ $DOLPHIN = 1 ]; then
+  mkdir -p "$DATA/kio/servicemenus"
+  sed -e "s#@BIN@#$BIN#g" "$HIER/dolphin/oa-assistent.desktop" > "$DATA/kio/servicemenus/oa-assistent.desktop"
+  chmod +x "$DATA/kio/servicemenus/oa-assistent.desktop"
+  ok "Servicemenu voor Dolphin"
+fi
 
 cp "$HIER"/iconen/emblem-oa-*.svg "$DATA/icons/hicolor/scalable/emblems/"
 # De tekentjes achter de naam in de lijstweergave (zoals in de demo).
@@ -73,7 +110,7 @@ cp "$HIER"/iconen/oa-map-*.svg "$DATA/icons/hicolor/scalable/places/"
 gtk-update-icon-cache -f -t "$DATA/icons/hicolor" >/dev/null 2>&1 || true
 # De kolommen van de assistent zichtbaar in de lijstweergave van Nemo (wat je al zichtbaar had, blijft; volgorde en keuze kun je
 # daarna zelf aanpassen via Beeld → Zichtbare kolommen).
-if command -v gsettings >/dev/null 2>&1 && gsettings list-keys org.nemo.list-view 2>/dev/null | grep -qx default-visible-columns; then
+if [ $NEMO = 1 ] && command -v gsettings >/dev/null 2>&1 && gsettings list-keys org.nemo.list-view 2>/dev/null | grep -qx default-visible-columns; then
   NU=$(gsettings get org.nemo.list-view default-visible-columns 2>/dev/null)
   NIEUW=$("$PY" -c 'import ast,sys
 nu = ast.literal_eval(sys.argv[1].replace("@as ", "")) if sys.argv[1].strip() else []
@@ -107,5 +144,8 @@ ok "Pictogrammen"
 if [ ! -f "$LIB/instellingen.json" ]; then
   let_op "instellingen.json ontbreekt: download de verkenner opnieuw vanaf de pagina Office-programma's van jouw omgeving."
 fi
-nemo -q >/dev/null 2>&1 || true
-ok "Klaar. Open Nemo opnieuw en klik met de rechtermuisknop op een document: Office Assistent."
+command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || { command -v kbuildsycoca5 >/dev/null && kbuildsycoca5 >/dev/null 2>&1; } || true
+[ $NEMO = 1 ] && { nemo -q >/dev/null 2>&1 || true; }
+[ $NAUTILUS = 1 ] && { nautilus -q >/dev/null 2>&1 || true; }
+namen=(); [ $NEMO = 1 ] && namen+=(Nemo); [ $NAUTILUS = 1 ] && namen+=(Nautilus); [ $DOLPHIN = 1 ] && namen+=(Dolphin)
+ok "Klaar. Open ${namen[*]} opnieuw en klik met de rechtermuisknop op een document: Office Assistent."

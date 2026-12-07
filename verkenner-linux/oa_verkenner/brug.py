@@ -36,11 +36,9 @@ def _verkenner():
     """Naam en versie van de verkenner (Archiefregeling 2026, art. 2.8: toepassingsprogrammatuur)."""
     if b.WINDOWS:
         return "Windows Verkenner %s" % platform.version()
-    try:
-        uit = subprocess.run(["nemo", "--version"], capture_output=True, text=True, timeout=5)
-        return uit.stdout.strip() or "Nemo"
-    except (OSError, subprocess.SubprocessError):
-        return "Nemo"
+    from oa_verkenner import weergave
+
+    return weergave.verkenner_versie()
 
 
 class Brug:
@@ -269,7 +267,12 @@ class Brug:
                 return {"kenmerken": b.lees_kenmerken(p)}
             if actie == "tonen" and methode == "POST":
                 # De map in de verkenner, met dit bestand geselecteerd.
-                _start(["explorer", "/select," + p] if b.WINDOWS else ["nemo", p])
+                if b.WINDOWS:
+                    _start(["explorer", "/select," + p])
+                else:
+                    from oa_verkenner import weergave
+
+                    _start(weergave.toon_opdracht(p))
                 return {}
             if actie == "opslaan" and methode == "POST":
                 # Netwerkschijf: de werkkopie nu (opnieuw) terugzetten; een fout gaat naar het paneel.
