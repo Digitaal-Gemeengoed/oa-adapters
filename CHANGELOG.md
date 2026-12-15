@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.40.0 — 2026-12-15
+
+- Pdf: de metadata in het bestand, zoals bij kantoorbestanden. Titel, omschrijving, auteur en trefwoorden in het Info-woordenboek én de XMP-metadata (zodat ze overeenkomen, PDF/A), de taal in /Lang, de overige velden als eigen Info-velden, de afdruk als /OaAfdruk. Alles als incrementele update: de bestaande bytes blijven gelijk. Lezen ook: wat al in de pdf stond, wordt een voorstel. In de verkenner (`oa_verkenner/pdf.py`, verkenner 0.11.0) en in Nextcloud (`samenwerk/pdfbestand.ts`), met dezelfde testbestanden in `test/data`.
+- Digitale handtekeningen in pdf, Word/Excel/PowerPoint en OpenDocument: herkennen (met de naam van de ondertekenaar), en vóór de eerste schrijfactie de medewerker vragen wat er moet gebeuren (venster in de verkennerpagina; de keuze blijft per bestand bewaard).
+  - Pdf: *Toevoegen, handtekening laten staan* (getoetst met pyHanko: de handtekening blijft intact en geldig, de wijziging telt als de lichtste soort; de taal zet de assistent dan niet, want die wijzigt de catalogus), *Handtekening verwijderen* of *Niets in het bestand zetten*.
+  - Word en OpenDocument (de handtekening vervalt bij elke wijziging): *Handtekening verwijderen en toevoegen* of *Niets in het bestand zetten*.
+  - Niets in het bestand: de afdruk staat dan naast het bestand (`alleenErnaast`), de metadata alleen in het platform.
+- Brug: `GET/DELETE …/ondertekening`; de beschrijving van een bestand meldt `eigenschappen` en `ondertekening`, zodat een oudere verkenner op de computer van de medewerker blijft werken zoals hij werkte.
+
 ## 0.39.0 — 2026-12-07
 
 - Verkenner 0.10.0: ook voor **Nautilus** (Bestanden van GNOME en Ubuntu) en **Dolphin** (KDE Plasma).

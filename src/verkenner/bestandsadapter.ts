@@ -39,8 +39,30 @@ export interface BestandInfo {
   gewijzigd: number;
   schrijfbaar: boolean;
   kanAfdruk: boolean;
+  /** De brug kan documenteigenschappen in dit bestand (kantoorbestanden, en pdf vanaf verkenner 0.11.0). */
+  eigenschappen?: boolean;
+  /** De brug kent digitale handtekeningen (GET/DELETE …/ondertekening). */
+  ondertekening?: boolean;
   kenmerken: Kenmerken;
 }
+
+/** Een digitale handtekening in het bestand (zie bestanden.py en samenwerk/pdfbestand.ts). */
+export interface Ondertekening {
+  formaat: "pdf" | "ooxml" | "odf";
+  ondertekend: boolean;
+  aantal: number;
+  namen: string[];
+  geenWijzigingen: boolean;
+  /** Pdf: de handtekening blijft geldig voor de ondertekende versie als de assistent er iets achter zet. */
+  blijftGeldig: boolean;
+  kanVerwijderen: boolean;
+}
+
+/** Wat de medewerker kiest bij een ondertekend bestand. */
+export type KeuzeOndertekening = "laten" | "verwijderen" | "niet";
+export type VraagOndertekening = (o: Ondertekening, naam: string) => Promise<KeuzeOndertekening>;
+
+const KEUZE_SLEUTEL = (id: string) => `oa-ondertekening:${id}`;
 
 /** Wat de verkenner bij het bestand toont (emblemen, kolommen); zie bestanden.py. */
 export interface Kenmerken {
@@ -184,7 +206,54 @@ export class BestandAdapter implements Adapter {
     private readonly melden: (m: Melding) => void,
     /** Na elke schrijfactie: de verkenner toont de nieuwe kenmerken. */
     private readonly gewijzigd: () => void = () => undefined,
+    /** Bij een ondertekend bestand: de medewerker vragen wat er moet gebeuren. */
+    private readonly vraag?: VraagOndertekening,
   ) {}
+
+  private besluit: Promise<boolean> | null = null;
+
+  /**
+   * Mag de assistent in dit bestand schrijven? Bij een digitaal ondertekend
+   * bestand eerst de medewerker vragen (één keer; de keuze blijft bewaard):
+   * de handtekening laten staan (pdf: die blijft geldig voor de ondertekende
+   * versie), haar verwijderen, of niets in het bestand zetten (dan staat de
+   * afdruk alleen naast het bestand en de metadata alleen in het platform).
+   */
+  private magInBestand(): Promise<boolean> {
+    if (!this.bestand.ondertekening) return Promise.resolve(true);
+    this.besluit ??= this.beslis().catch((e) => {
+      this.besluit = null;
+      throw e;
+    });
+    return this.besluit;
+  }
+
+  private async beslis(): Promise<boolean> {
+    const { ondertekening: o } = await this.brug.vraag<{ ondertekening: Ondertekening | null }>("GET", `${this.pad}/ondertekening`);
+    if (!o?.ondertekend) return true;
+    let keuze: KeuzeOndertekening | null = null;
+    try {
+      const k = localStorage.getItem(KEUZE_SLEUTEL(this.bestand.id));
+      if (k === "laten" || k === "niet") keuze = k;
+    } catch {
+      /* geen opslag */
+    }
+    if (keuze === "laten" && !o.blijftGeldig) keuze = null;
+    keuze ??= this.vraag ? await this.vraag(o, this.bestand.naam) : "niet";
+    if (keuze === "verwijderen") {
+      await this.brug.vraag("DELETE", `${this.pad}/ondertekening`);
+      this.gewijzigd();
+      this.melden({ soort: "info", tekst: `De digitale handtekening is uit ${this.bestand.naam} gehaald. Onderteken (waarmerk) het document opnieuw als dat nodig is.` });
+      return true;
+    }
+    try {
+      localStorage.setItem(KEUZE_SLEUTEL(this.bestand.id), keuze);
+    } catch {
+      /* alleen voor nu */
+    }
+    if (keuze === "niet") this.melden({ soort: "info", tekst: `${this.bestand.naam} blijft ongewijzigd: de gegevens staan in het platform, de afdruk naast het bestand.` });
+    return keuze === "laten";
+  }
 
   private get pad() {
     return `/bestand/${encodeURIComponent(this.bestand.id)}`;
@@ -199,7 +268,7 @@ export class BestandAdapter implements Adapter {
     }
     const v: Vermogen[] = ["inhoud-opleveren", "tonen", "bestand-opleveren"];
     if (this.bestand.kanAfdruk) v.push("afdruk-schrijven");
-    if (KANTOOR.has(this.bestand.soort)) {
+    if (KANTOOR.has(this.bestand.soort) || this.bestand.eigenschappen) {
       v.push("eigenschappen-lezen");
       if (this.bestand.schrijfbaar) v.push("eigenschap-schrijven", "standaardeigenschap-schrijven");
     }
@@ -238,7 +307,8 @@ export class BestandAdapter implements Adapter {
   }
 
   async schrijfAfdruk(afdruk: Afdruk): Promise<void> {
-    await this.brug.vraag("PUT", `${this.pad}/afdruk`, { afdruk });
+    const inBestand = this.isMap() || (await this.magInBestand());
+    await this.brug.vraag("PUT", `${this.pad}/afdruk`, inBestand ? { afdruk } : { afdruk, alleenErnaast: true });
     this.gewijzigd();
   }
 
@@ -247,11 +317,13 @@ export class BestandAdapter implements Adapter {
   }
 
   async schrijfStandaardeigenschap(naam: Standaardeigenschap, waarde: string): Promise<void> {
+    if (!(await this.magInBestand())) return;
     await this.brug.vraag("PUT", `${this.pad}/eigenschap`, { naam, waarde, standaard: true });
     this.gewijzigd();
   }
 
   async schrijfDocumenteigenschap(naam: string, waarde: string): Promise<void> {
+    if (!(await this.magInBestand())) return;
     await this.brug.vraag("PUT", `${this.pad}/eigenschap`, { naam, waarde });
     this.gewijzigd();
   }

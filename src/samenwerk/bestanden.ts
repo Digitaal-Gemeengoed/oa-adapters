@@ -5,11 +5,14 @@
  * verkenner op de eigen computer (verkenner-linux/oa_verkenner/bestanden.py),
  * zodat een stuk overal hetzelfde wordt herkend.
  *
- * Alleen kantoorbestanden (OOXML, OpenDocument) krijgen de afdruk in het
- * bestand; bij pdf en platte tekst staat ze in de metadata van de
- * samenwerkomgeving (de Python-kant kan ook pdf; dat volgt hier).
+ * Kantoorbestanden (OOXML, OpenDocument) en pdf krijgen de afdruk en de
+ * eigenschappen in het bestand (pdf: incrementeel, zie pdfbestand.ts); bij
+ * platte tekst staat de afdruk alleen in de metadata van de samenwerkomgeving.
  */
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
+import * as pdf from "./pdfbestand.js";
+
+export type { Ondertekening } from "./pdfbestand.js";
 
 export const AFDRUK = "oa-afdruk";
 
@@ -93,6 +96,8 @@ export function soort(naam: string, isMap = false): Soort {
 }
 
 export const kantoor = (naam: string) => ["ooxml", "odf"].includes(soort(naam));
+/** Kan de assistent documenteigenschappen in dit bestand lezen en schrijven? */
+export const heeftEigenschappen = (naam: string) => kantoor(naam) || soort(naam) === "pdf";
 export const formaat = (naam: string) => FORMAAT[extensie(naam)] ?? (extensie(naam).slice(1) || "bin");
 export const mediatype = (naam: string) => MEDIATYPE[extensie(naam)] ?? "application/octet-stream";
 
@@ -108,9 +113,13 @@ function leesZip(data: Uint8Array): Record<string, Uint8Array> {
   }
 }
 
-/** De zip opnieuw, met de gewijzigde onderdelen. OpenDocument: "mimetype" eerst en ongecomprimeerd. */
-function schrijfZip(delen: Record<string, Uint8Array>, wijzigingen: Record<string, Uint8Array>): Uint8Array {
-  const alles = { ...delen, ...wijzigingen };
+/** De zip opnieuw, met de gewijzigde onderdelen (null: weghalen). OpenDocument: "mimetype" eerst en ongecomprimeerd. */
+function schrijfZip(delen: Record<string, Uint8Array>, wijzigingen: Record<string, Uint8Array | null>): Uint8Array {
+  const alles: Record<string, Uint8Array> = { ...delen };
+  for (const [n, d] of Object.entries(wijzigingen)) {
+    if (d === null) delete alles[n];
+    else alles[n] = d;
+  }
   const uit: Zippable = {};
   if (alles.mimetype) uit.mimetype = [alles.mimetype, { level: 0 }];
   for (const [naam, d] of Object.entries(alles)) if (naam !== "mimetype") uit[naam] = [d, { level: 6 }];
@@ -218,6 +227,13 @@ function standaard(naam: string, delen: Record<string, Uint8Array>): Record<stri
 }
 
 export function eigenschappen(naam: string, data: Uint8Array): Eigenschappen {
+  if (soort(naam) === "pdf") {
+    try {
+      return pdf.eigenschappen(data);
+    } catch {
+      return { standaard: {}, eigen: {} };
+    }
+  }
   if (!kantoor(naam)) return { standaard: {}, eigen: {} };
   const delen = leesZip(data);
   return { standaard: standaard(naam, delen), eigen: soort(naam) === "ooxml" ? ooxmlEigen(delen) : odfEigen(delen) };
@@ -226,6 +242,7 @@ export function eigenschappen(naam: string, data: Uint8Array): Eigenschappen {
 /** Eén eigen eigenschap zetten; null haalt haar weg. Geeft de nieuwe bytes (of dezelfde als er niets verandert). */
 export function zetEigen(naam: string, data: Uint8Array, sleutel: string, waarde: string | null): Uint8Array {
   const s = soort(naam);
+  if (s === "pdf") return pdfBij(data, { [sleutel === AFDRUK ? "OaAfdruk" : sleutel]: waarde });
   if (s !== "ooxml" && s !== "odf") throw new BestandFout(409, "Dit soort bestand heeft geen documenteigenschappen.");
   const delen = leesZip(data);
   if (s === "odf") {
@@ -297,6 +314,13 @@ export function zetEigen(naam: string, data: Uint8Array, sleutel: string, waarde
 
 /** Een standaardeigenschap (titel, onderwerp …); leeg haalt haar weg. */
 export function zetStandaard(naam: string, data: Uint8Array, eigenschap: string, waarde: string): Uint8Array {
+  if (soort(naam) === "pdf") {
+    const w = waarde.trim();
+    if (eigenschap === "taal") return pdfBij(data, {}, w);
+    // Status en categorie kent een pdf niet: als eigen veld, zoals in Eigenschappen > Aangepast.
+    const veld = pdf.INFO[eigenschap] ?? ({ status: "Status", categorie: "Categorie" } as Record<string, string>)[eigenschap] ?? eigenschap;
+    return pdfBij(data, { [veld]: w || null });
+  }
   const plek = STANDAARD[eigenschap];
   if (!plek) throw new BestandFout(400, `Onbekende eigenschap: ${eigenschap}`);
   const s = soort(naam);
@@ -327,6 +351,102 @@ export function zetStandaard(naam: string, data: Uint8Array, eigenschap: string,
 }
 
 // ---------------------------------------------------------------------------
+// Pdf en digitale handtekeningen
+// ---------------------------------------------------------------------------
+
+/** Info-velden (en de taal) in de pdf; de taal niet als de pdf is ondertekend (dat maakt de handtekening ongeldig). */
+function pdfBij(data: Uint8Array, info: Record<string, string | null>, taal: string | null = null): Uint8Array {
+  if (taal !== null && pdf.ondertekening(data).ondertekend) {
+    taal = null;
+    if (!Object.keys(info).length) return data;
+  }
+  try {
+    return pdf.zetInfo(data, info, taal);
+  } catch (e) {
+    throw new BestandFout(409, `De assistent kan in deze pdf niets schrijven (${(e as Error).message}).`);
+  }
+}
+
+const OOXML_ORIGIN = "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/origin";
+const ODF_HANDTEKENING = "META-INF/documentsignatures.xml";
+
+function ondertekenaars(x: string): string[] {
+  const uit: string[] = [];
+  for (const m of x.matchAll(/<(?:\w+:)?X509SubjectName>([^<]*)</g)) {
+    const cn = /CN=([^,]+)/.exec(m[1]!)?.[1]?.trim();
+    if (cn && !uit.includes(cn)) uit.push(cn);
+  }
+  return uit;
+}
+
+/**
+ * Is het bestand digitaal ondertekend? Bij Word, Excel, PowerPoint en
+ * OpenDocument maakt elke wijziging (ook van de eigenschappen) de handtekening
+ * ongeldig; bij een pdf blijft ze geldig voor de ondertekende versie. Null:
+ * een soort bestand zonder handtekeningen.
+ */
+export function ondertekening(naam: string, data: Uint8Array): pdf.Ondertekening | null {
+  const s = soort(naam);
+  if (s === "pdf") return pdf.ondertekening(data);
+  if (s !== "ooxml" && s !== "odf") return null;
+  let delen: Record<string, Uint8Array>;
+  try {
+    delen = unzipSync(data);
+  } catch {
+    return null;
+  }
+  const namen = s === "ooxml" ? Object.keys(delen).filter((n) => n.startsWith("_xmlsignatures/") && n.endsWith(".xml") && !n.includes("/_rels/")) : delen[ODF_HANDTEKENING] ? [ODF_HANDTEKENING] : [];
+  let aantal = 0;
+  const wie: string[] = [];
+  for (const n of namen) {
+    const x = strFromU8(delen[n]!);
+    aantal += Math.max(1, (x.match(/<(?:\w+:)?Signature[\s>]/g) ?? []).length);
+    for (const w of ondertekenaars(x)) if (!wie.includes(w)) wie.push(w);
+  }
+  return { formaat: s, ondertekend: aantal > 0, aantal, namen: wie, geenWijzigingen: false, blijftGeldig: false, kanVerwijderen: aantal > 0 };
+}
+
+/** De digitale handtekeningen uit het bestand halen (na bevestiging door de medewerker). */
+export function zonderOndertekening(naam: string, data: Uint8Array): Uint8Array {
+  const s = soort(naam);
+  if (s === "pdf") {
+    try {
+      return pdf.zonderOndertekening(data);
+    } catch (e) {
+      throw new BestandFout(409, `De handtekening kon niet uit deze pdf worden gehaald (${(e as Error).message}).`);
+    }
+  }
+  if (s !== "ooxml" && s !== "odf") return data;
+  const delen = leesZip(data);
+  const wijzigingen: Record<string, Uint8Array | null> = {};
+  if (s === "ooxml") {
+    for (const n of Object.keys(delen)) if (n.startsWith("_xmlsignatures/")) wijzigingen[n] = null;
+    if (delen["_rels/.rels"]) {
+      const rels = xml(delen["_rels/.rels"]);
+      for (const r of directe(rels.documentElement, "rel:Relationship")) if (r.getAttribute("Type") === OOXML_ORIGIN) rels.documentElement.removeChild(r);
+      wijzigingen["_rels/.rels"] = bytes(rels);
+    }
+    if (delen["[Content_Types].xml"]) {
+      const ct = xml(delen["[Content_Types].xml"]);
+      for (const el of Array.from(ct.documentElement.childNodes).filter((k): k is Element => k.nodeType === 1)) {
+        if ((el.getAttribute("PartName") ?? "").startsWith("/_xmlsignatures/") || (el.getAttribute("Extension") ?? "").toLowerCase() === "sigs") ct.documentElement.removeChild(el);
+      }
+      wijzigingen["[Content_Types].xml"] = bytes(ct);
+    }
+  } else {
+    wijzigingen[ODF_HANDTEKENING] = null;
+    if (delen["META-INF/manifest.xml"]) {
+      const m = xml(delen["META-INF/manifest.xml"]);
+      for (const el of Array.from(m.documentElement.childNodes).filter((k): k is Element => k.nodeType === 1)) {
+        if (Array.from(el.attributes).some((a) => a.value.endsWith("documentsignatures.xml"))) m.documentElement.removeChild(el);
+      }
+      wijzigingen["META-INF/manifest.xml"] = bytes(m);
+    }
+  }
+  return schrijfZip(delen, wijzigingen);
+}
+
+// ---------------------------------------------------------------------------
 // De afdruk
 // ---------------------------------------------------------------------------
 
@@ -347,8 +467,9 @@ export function leesAfdrukTekst(w: string | null | undefined): Afdruk | null {
   }
 }
 
-/** De afdruk in een kantoorbestand (documenteigenschap oa-afdruk), of null. */
+/** De afdruk in een kantoorbestand (documenteigenschap oa-afdruk) of een pdf (/OaAfdruk), of null. */
 export function leesAfdruk(naam: string, data: Uint8Array): Afdruk | null {
+  if (soort(naam) === "pdf") return leesAfdrukTekst(pdf.leesAfdruk(data));
   if (!kantoor(naam)) return null;
   try {
     return leesAfdrukTekst(eigenschappen(naam, data).eigen[AFDRUK]);

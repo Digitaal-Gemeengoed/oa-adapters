@@ -123,6 +123,8 @@ class Brug:
             "gewijzigd": gewijzigd,
             "schrijfbaar": os.access(p, os.W_OK),
             "kanAfdruk": b.kan_afdruk(p),
+            "eigenschappen": b.heeft_eigenschappen(p),
+            "ondertekening": True,
             "kenmerken": b.lees_kenmerken(p, met_afdruk=self._met_afdruk(p)),
             # Netwerkschijf: wacht er nog iets op terugzetten, of ging dat mis?
             "opslaan": b.opslaan_stand(p),
@@ -246,9 +248,15 @@ class Brug:
                 a = lichaam.get("afdruk")
                 if not isinstance(a, dict) or not a.get("identificatie"):
                     raise b.Fout(400, "Geen geldige afdruk.")
-                waar = b.zet_afdruk(p, a)
+                waar = b.zet_afdruk(p, a, alleen_ernaast=bool(lichaam.get("alleenErnaast")))
                 self._gewijzigd(p)
                 return {"waar": waar}
+            if actie == "ondertekening" and methode == "GET":
+                return {"ondertekening": None if os.path.isdir(p) else b.ondertekening(p)}
+            if actie == "ondertekening" and methode == "DELETE":
+                b.verwijder_ondertekening(p)
+                self._gewijzigd(p)
+                return {"ondertekening": b.ondertekening(p)}
             if actie == "eigenschappen" and methode == "GET":
                 return {"standaard": {}, "eigen": {}} if os.path.isdir(p) else b.eigenschappen(p)
             if actie == "eigenschap" and methode == "PUT":

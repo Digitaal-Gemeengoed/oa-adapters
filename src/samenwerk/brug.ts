@@ -161,9 +161,10 @@ export class BrugSamenwerk {
         // Altijd in de metadata van de omgeving (zo herkent iedereen het stuk in de lijst) ...
         await this.bron.zetMetadata(id, "afdruk", tekst);
         i.metadata.afdruk = tekst;
-        // ... en bij kantoorbestanden ook in het bestand zelf (herkenbaar als het gemaild of gedownload wordt).
+        // ... en bij kantoorbestanden en pdf ook in het bestand zelf (herkenbaar als het gemaild of gedownload wordt),
+        // tenzij de medewerker een ondertekend bestand ongemoeid wil laten.
         let waar = i.isMap ? "map" : "attribuut";
-        if (b.kantoor(i.naam)) {
+        if (b.heeftEigenschappen(i.naam) && !lichaam.alleenErnaast) {
           await this.wijzig(id, (d) => b.zetEigen(i.naam, d, b.AFDRUK, tekst));
           waar = "bestand";
         }
@@ -172,6 +173,15 @@ export class BrugSamenwerk {
       }
       case "GET eigenschappen":
         return i.isMap ? { standaard: {}, eigen: {} } : b.eigenschappen(i.naam, await this.data(id));
+      case "GET ondertekening":
+        return { ondertekening: i.isMap ? null : b.ondertekening(i.naam, await this.data(id)) };
+      case "DELETE ondertekening": {
+        if (i.isMap) return { ondertekening: null };
+        if (!i.schrijfbaar) throw new b.BestandFout(403, `Je mag dit bestand niet wijzigen: ${i.naam}`);
+        await this.wijzig(id, (d) => b.zonderOndertekening(i.naam, d));
+        this.gewijzigd(id);
+        return { ondertekening: b.ondertekening(i.naam, await this.data(id)) };
+      }
       case "PUT eigenschap": {
         const naam = String(lichaam.naam ?? "");
         const waarde = lichaam.waarde as string | null | undefined;
@@ -233,7 +243,7 @@ export class BrugSamenwerk {
 
   private async beschrijving(i: BronItem, metBestand: boolean) {
     // Eén bestand gekozen: ook de afdruk in het bestand zelf (een kopie die nog geen metadata heeft).
-    if (metBestand && !i.isMap && !b.leesAfdrukTekst(i.metadata.afdruk) && b.kantoor(i.naam)) await this.afdruk(i).catch(() => null);
+    if (metBestand && !i.isMap && !b.leesAfdrukTekst(i.metadata.afdruk) && b.heeftEigenschappen(i.naam)) await this.afdruk(i).catch(() => null);
     return {
       id: i.id,
       naam: i.naam,
@@ -244,6 +254,8 @@ export class BrugSamenwerk {
       gewijzigd: i.gewijzigd,
       schrijfbaar: i.schrijfbaar,
       kanAfdruk: i.schrijfbaar,
+      eigenschappen: b.heeftEigenschappen(i.naam),
+      ondertekening: true,
       kenmerken: this.kenmerken(i),
       opslaan: this.opslaanStand(i.id),
     };
@@ -252,7 +264,7 @@ export class BrugSamenwerk {
   /** De afdruk: uit de metadata; anders uit het bestand (en dan meteen in de metadata, als dat mag). */
   private async afdruk(i: BronItem): Promise<b.Afdruk | null> {
     const m = b.leesAfdrukTekst(i.metadata.afdruk);
-    if (m || i.isMap || !b.kantoor(i.naam)) return m;
+    if (m || i.isMap || !b.heeftEigenschappen(i.naam)) return m;
     const a = b.leesAfdruk(i.naam, await this.data(i.id));
     if (a && i.schrijfbaar) {
       const tekst = b.afdrukTekst(a);

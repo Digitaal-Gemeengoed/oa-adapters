@@ -3,7 +3,7 @@ import "@digitaalgemeengoed/oa-paneel/style.css";
 import { aggregatieVan, LEES, rollenVan, type Objecttype } from "@digitaalgemeengoed/oa-contract";
 import { registreer, Verbinding } from "@digitaalgemeengoed/oa-kern";
 import { statusbalk, toonProbleem, zorgVoorInlog } from "../src/host/statusbalk";
-import { BestandAdapter, Brug, kenmerkenVan, leesObject, wachtOpKanaal, zetLokaleBrug, type BestandInfo, type BrugStatus } from "../src/verkenner/bestandsadapter";
+import { BestandAdapter, Brug, kenmerkenVan, leesObject, wachtOpKanaal, zetLokaleBrug, type BestandInfo, type BrugStatus, type KeuzeOndertekening, type Ondertekening } from "../src/verkenner/bestandsadapter";
 import { BrugSamenwerk } from "../src/samenwerk/brug";
 import { BerichtBron, bewaardeSessie, gebruikSessie, inloggenInVenster, vergeetSessie } from "../src/samenwerk/bericht";
 import { pdfTekst } from "../src/samenwerk/pdf";
@@ -339,7 +339,58 @@ function kies(id: string) {
 }
 
 function adapterVoor(b: BestandInfo): BestandAdapter {
-  return new BestandAdapter(brug, b, stand, meld, () => void naWijziging(b.id));
+  return new BestandAdapter(brug, b, stand, meld, () => void naWijziging(b.id), vraagOndertekening);
+}
+
+/**
+ * Een ondertekend bestand: wat moet de assistent doen? Een venster met de
+ * keuzes; Escape of sluiten = niets in het bestand zetten.
+ */
+function vraagOndertekening(o: Ondertekening, naam: string): Promise<KeuzeOndertekening> {
+  return new Promise((klaar) => {
+    const wie = o.namen.length ? ` door ${o.namen.join(", ")}` : "";
+    const soort = o.formaat === "pdf" ? "pdf" : o.formaat === "odf" ? "OpenDocument-bestand" : "Office-bestand";
+    const uitleg: string[] = [`${naam} is digitaal ondertekend${wie}. De assistent wil de registratiegegevens en de metadata (titel, omschrijving, kenmerk, versie) in het bestand zetten.`];
+    if (o.formaat === "pdf" && o.geenWijzigingen) {
+      uitleg.push("Deze pdf is gecertificeerd zonder toegestane wijzigingen. De assistent zet de gegevens achter de ondertekende versie, maar een programma als Adobe Acrobat kan dat melden als wijziging na certificering.");
+    } else if (o.formaat === "pdf") {
+      uitleg.push("Bij een pdf komen de gegevens achter de ondertekende versie: de handtekening blijft geldig voor wat is ondertekend. Sommige programma's melden wel dat het document na ondertekening is gewijzigd.");
+    } else {
+      uitleg.push(`Bij een ${soort} dekt de handtekening ook de eigenschappen: na het schrijven is de handtekening niet meer geldig.`);
+    }
+    uitleg.push("Verwijder je de handtekening, onderteken (waarmerk) het document dan daarna opnieuw als dat nodig is.");
+    const venster = el("dialog", { className: "vk-dialoog" });
+    venster.setAttribute("aria-labelledby", "vk-dialoog-kop");
+    const kop = el("h2", { id: "vk-dialoog-kop" }, "Dit document is digitaal ondertekend");
+    const knoppen = el("div", { className: "vk-dialoog-knoppen" });
+    const kies = (k: KeuzeOndertekening) => {
+      venster.close();
+      venster.remove();
+      klaar(k);
+    };
+    const knop = (tekst: string, k: KeuzeOndertekening, hoofd = false) => {
+      const b = el("button", { type: "button", className: hoofd ? "vk-knop vk-knop-hoofd" : "vk-knop" }, tekst);
+      b.addEventListener("click", () => kies(k));
+      knoppen.append(b);
+      return b;
+    };
+    let eerste: HTMLButtonElement;
+    if (o.blijftGeldig) {
+      eerste = knop("Toevoegen, handtekening laten staan", "laten", true);
+      if (o.kanVerwijderen) knop("Handtekening verwijderen", "verwijderen");
+    } else {
+      eerste = o.kanVerwijderen ? knop("Handtekening verwijderen en toevoegen", "verwijderen", true) : knop("Toch toevoegen", "laten", true);
+    }
+    knop("Niets in het bestand zetten", "niet");
+    venster.append(kop, ...uitleg.map((t) => el("p", {}, t)), knoppen);
+    venster.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      kies("niet");
+    });
+    document.body.append(venster);
+    venster.showModal();
+    eerste.focus();
+  });
 }
 
 function toonPaneel() {

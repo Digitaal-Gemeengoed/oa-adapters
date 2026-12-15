@@ -45,3 +45,13 @@ body { font-family: system-ui, sans-serif; font-size: 15px; color: #1b1b1b; back
 .vk-batch .vk-vinkje { display: flex; flex-direction: row; gap: 6px; align-items: baseline; font-weight: normal; }
 #selectie button:not(:disabled) { cursor: pointer; }
 #selectie button:disabled { cursor: not-allowed; }
+
+/* De vraag bij een ondertekend bestand */
+.vk-dialoog { max-width: 30rem; border: 1px solid #c8c8c8; border-radius: 8px; padding: 1rem 1.25rem; font: 14px/1.45 system-ui, sans-serif; color: #1d1d1b; }
+.vk-dialoog::backdrop { background: rgba(0, 0, 0, 0.35); }
+.vk-dialoog h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+.vk-dialoog p { margin: 0 0 0.6rem; }
+.vk-dialoog-knoppen { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.8rem; }
+.vk-knop { min-height: 36px; padding: 6px 12px; border: 1px solid #1a5ea8; border-radius: 6px; background: #fff; color: #1a5ea8; font: inherit; cursor: pointer; text-align: left; }
+.vk-knop-hoofd { background: #1a5ea8; color: #fff; }
+.vk-knop:focus-visible { outline: 3px solid #f5a623; outline-offset: 2px; }

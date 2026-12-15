@@ -87,6 +87,7 @@ NS = {
     "meta": "urn:oasis:names:tc:opendocument:xmlns:meta:1.0",
     "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
     "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "manifest": "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0",
 }
 for _p, _u in NS.items():
     # custom.xml en [Content_Types].xml schrijft Office zonder voorvoegsel; wij ook.
@@ -567,13 +568,15 @@ def _schrijf_zip_in(pad, wijzigingen):
         with zipfile.ZipFile(pad) as oud, zipfile.ZipFile(tijdelijk, "w") as nieuw:
             gedaan = set()
             for item in oud.infolist():
+                if item.filename in wijzigingen and wijzigingen[item.filename] is None:
+                    continue  # weghalen
                 if item.filename in wijzigingen:
                     nieuw.writestr(item, wijzigingen[item.filename], compress_type=item.compress_type)
                     gedaan.add(item.filename)
                 else:
                     nieuw.writestr(item, oud.read(item.filename), compress_type=item.compress_type)
             for naam, data in wijzigingen.items():
-                if naam not in gedaan:
+                if naam not in gedaan and data is not None:
                     nieuw.writestr(naam, data, compress_type=zipfile.ZIP_DEFLATED)
         vervang(pad, tijdelijk, False)
     except Exception:
@@ -741,7 +744,36 @@ def lees_eigen(pad):
         return _ooxml_eigen(pad)
     if s == "odf":
         return _odf_eigen(pad)
+    if s == "pdf":
+        try:
+            return pdf.eigenschappen(lees_pad(pad))["eigen"]
+        except (pdf.PdfFout, ValueError, OSError):
+            return {}
     return {}
+
+
+def heeft_eigenschappen(pad):
+    """Kan de assistent documenteigenschappen in dit bestand lezen en schrijven? (kantoorbestanden en pdf)"""
+    return kantoor(pad) or soort(pad) == "pdf"
+
+
+def _pdf_bij(pad, info, taal=None):
+    """Info-velden (en de taal) in de pdf, als incrementele update; op een netwerkschijf in de werkkopie."""
+    if not os.access(pad, os.W_OK):
+        raise Fout(403, "Je mag dit bestand niet wijzigen: %s" % os.path.basename(pad))
+    with _schrijfslot:
+        doel = lokaal(pad)
+        if taal is not None and pdf.ondertekening(doel)["ondertekend"]:
+            # De taal staat in de catalogus: die wijzigen maakt een handtekening ongeldig. Dan niet.
+            taal = None
+            if not info:
+                return
+        try:
+            pdf.zet_info(doel, info, taal=taal)
+        except pdf.PdfFout as e:
+            raise Fout(409, "De assistent kan in deze pdf niets schrijven (%s)." % e)
+        if doel != pad:
+            _na_lokaal_schrijven(pad)
 
 
 def zet_eigen(pad, naam, waarde):
@@ -751,6 +783,8 @@ def zet_eigen(pad, naam, waarde):
         _ooxml_zet_eigen(pad, naam, waarde)
     elif s == "odf":
         _odf_zet_eigen(pad, naam, waarde)
+    elif s == "pdf":
+        _pdf_bij(pad, {"OaAfdruk" if naam == AFDRUK else naam: waarde})
     else:
         raise Fout(409, "Dit soort bestand heeft geen documenteigenschappen.")
 
@@ -763,6 +797,11 @@ def zet_eigen(pad, naam, waarde):
 def lees_standaard(pad):
     s = soort(pad)
     uit = {}
+    if s == "pdf":
+        try:
+            return pdf.eigenschappen(lees_pad(pad))["standaard"]
+        except (pdf.PdfFout, ValueError, OSError):
+            return {}
     if s == "ooxml":
         data = _lees_zip(pad, "docProps/core.xml")
         if data:
@@ -795,6 +834,15 @@ def zet_standaard(pad, naam, waarde):
         raise Fout(400, "Onbekende eigenschap: %s" % naam)
     s = soort(pad)
     waarde = (waarde or "").strip()
+    if s == "pdf":
+        if naam == "taal":
+            _pdf_bij(pad, {}, taal=waarde)
+        elif naam in pdf.INFO:
+            _pdf_bij(pad, {pdf.INFO[naam]: waarde or None})
+        else:
+            # Status en categorie kent een pdf niet: als eigen veld, zoals in Eigenschappen > Aangepast.
+            _pdf_bij(pad, {{"status": "Status", "categorie": "Categorie"}.get(naam, naam): waarde or None})
+        return
     if s == "ooxml":
         data = _lees_zip(pad, "docProps/core.xml")
         wortel = _xml(data) if data else ET.Element(_q("cp:coreProperties"))
@@ -832,6 +880,103 @@ def zet_standaard(pad, naam, waarde):
 def eigenschappen(pad):
     """Zoals Documenteigenschappen in het contract: {standaard, eigen}."""
     return {"standaard": lees_standaard(pad), "eigen": lees_eigen(pad)}
+
+
+# ---------------------------------------------------------------------------
+# Digitale handtekeningen
+# ---------------------------------------------------------------------------
+# Een ondertekend bestand wijzigen: bij Word, Excel, PowerPoint en OpenDocument
+# is de handtekening daarna ongeldig (ze dekt ook de eigenschappen). Bij een pdf
+# zet de assistent alles achter het bestand (incrementeel): de handtekening blijft
+# geldig voor de ondertekende versie. Het paneel vraagt de medewerker vooraf wat
+# er moet gebeuren; verwijderen haalt de handtekening weg.
+
+_OOXML_ORIGIN = "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/origin"
+_ODF_HANDTEKENING = "META-INF/documentsignatures.xml"
+
+
+def _ondertekenaars(xml_bytes):
+    """De namen (CN) uit de certificaten in een XML-handtekening."""
+    namen = []
+    for m in re.finditer(rb"<(?:\w+:)?X509SubjectName>([^<]*)<", xml_bytes):
+        cn = re.search(r"CN=([^,]+)", m.group(1).decode("utf-8", "replace"))
+        if cn and cn.group(1).strip() not in namen:
+            namen.append(cn.group(1).strip())
+    return namen
+
+
+def ondertekening(pad):
+    """{formaat, ondertekend, aantal, namen, blijftGeldig, geenWijzigingen, kanVerwijderen}, of None (geen soort met handtekeningen)."""
+    s = soort(pad)
+    if s == "pdf":
+        try:
+            return pdf.ondertekening(lees_pad(pad))
+        except (pdf.PdfFout, OSError, ValueError):
+            return None
+    if s not in ("ooxml", "odf"):
+        return None
+    try:
+        with zipfile.ZipFile(lees_pad(pad)) as z:
+            namen = z.namelist()
+            if s == "ooxml":
+                delen = [n for n in namen if n.startswith("_xmlsignatures/") and n.endswith(".xml") and "/_rels/" not in n]
+            else:
+                delen = [_ODF_HANDTEKENING] if _ODF_HANDTEKENING in namen else []
+            wie, aantal = [], 0
+            for n in delen:
+                data = z.read(n)
+                aantal += max(1, len(re.findall(rb"<(?:\w+:)?Signature[\s>]", data)))
+                wie += [x for x in _ondertekenaars(data) if x not in wie]
+    except (zipfile.BadZipFile, OSError):
+        return None
+    return {"formaat": s, "ondertekend": aantal > 0, "aantal": aantal, "namen": wie, "geenWijzigingen": False, "blijftGeldig": False, "kanVerwijderen": aantal > 0}
+
+
+def verwijder_ondertekening(pad):
+    """De digitale handtekeningen uit het bestand halen (na bevestiging door de medewerker)."""
+    s = soort(pad)
+    if not os.access(pad, os.W_OK):
+        raise Fout(403, "Je mag dit bestand niet wijzigen: %s" % os.path.basename(pad))
+    if s == "pdf":
+        with _schrijfslot:
+            doel = lokaal(pad)
+            try:
+                pdf.verwijder_ondertekening(doel)
+            except pdf.PdfFout as e:
+                raise Fout(409, "De handtekening kon niet uit deze pdf worden gehaald (%s)." % e)
+            if doel != pad:
+                _na_lokaal_schrijven(pad)
+        return
+    if s not in ("ooxml", "odf"):
+        return
+    with zipfile.ZipFile(lees_pad(pad)) as z:
+        namen = z.namelist()
+        wijzigingen = {}
+        if s == "ooxml":
+            for n in namen:
+                if n.startswith("_xmlsignatures/"):
+                    wijzigingen[n] = None
+            rels = _xml(z.read("_rels/.rels")) if "_rels/.rels" in namen else None
+            if rels is not None:
+                for r in list(rels):
+                    if r.get("Type") == _OOXML_ORIGIN:
+                        rels.remove(r)
+                wijzigingen["_rels/.rels"] = _bytes(rels)
+            if "[Content_Types].xml" in namen:
+                ct = _xml(z.read("[Content_Types].xml"))
+                for el in list(ct):
+                    if (el.get("PartName") or "").startswith("/_xmlsignatures/") or (el.get("Extension") or "").lower() == "sigs":
+                        ct.remove(el)
+                wijzigingen["[Content_Types].xml"] = _bytes(ct)
+        else:
+            wijzigingen[_ODF_HANDTEKENING] = None
+            if "META-INF/manifest.xml" in namen:
+                m = _xml(z.read("META-INF/manifest.xml"))
+                for el in list(m):
+                    if any(v.endswith("documentsignatures.xml") for v in el.attrib.values()):
+                        m.remove(el)
+                wijzigingen["META-INF/manifest.xml"] = _bytes(m)
+    _schrijf_zip(pad, wijzigingen)
 
 
 # ---------------------------------------------------------------------------
@@ -901,11 +1046,16 @@ def lees_afdruk(pad):
         return None
 
 
-def zet_afdruk(pad, afdruk):
+def zet_afdruk(pad, afdruk, alleen_ernaast=False):
+    """alleen_ernaast: niet in het bestand (de medewerker wil een ondertekend bestand ongemoeid laten)."""
     if os.path.isdir(pad):
         zet_mapafdruk(pad, afdruk)
         return "map"
     tekst = json.dumps(afdruk, ensure_ascii=False, separators=(",", ":"))
+    if alleen_ernaast:
+        if _xattr_zet(pad, XATTR_AFDRUK, tekst):
+            return "attribuut"
+        raise Fout(409, "Dit bestandssysteem bewaart geen kenmerken naast het bestand; laat de assistent de afdruk in het bestand schrijven, of de assistent herkent het niet terug.")
     if kantoor(pad):
         zet_eigen(pad, AFDRUK, tekst)
         _xattr_zet(pad, XATTR_AFDRUK, tekst)
