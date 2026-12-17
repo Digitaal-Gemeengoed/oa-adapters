@@ -21,6 +21,10 @@ from test_kit import SHIM, Brug  # noqa: E402
 import test_rtc  # noqa: E402
 
 KIT = open(os.path.join(hier, "..", "pakket", "kit-rtc.js"), encoding="utf-8").read()
+# Opsommingen (FontSlant) zoals JS-UNO ze aanbiedt: uno.idl.<module>.<Enum>.<WAARDE>.
+ENUMS = """
+uno.idl.com.sun.star.awt = { FontSlant: { ITALIC: { __enum: "com.sun.star.awt.FontSlant", value: "ITALIC" }, NONE: { __enum: "com.sun.star.awt.FontSlant", value: "NONE" } } };
+"""
 
 
 class KitRtc:
@@ -38,6 +42,7 @@ class KitRtc:
             js = quickjs.Context()
             js.add_callable("__uno", Brug(self.ctx, doc))
             js.eval(SHIM)
+            js.eval(ENUMS)
             js.eval(KIT)
             self.js[sleutel] = (doc, js)
         r = json.loads(self.js[sleutel][1].eval("JSON.stringify(oaRtc(%s, %s))" % (json.dumps(opdracht), json.dumps(a))))
@@ -53,6 +58,9 @@ class KitRtc:
 
     def schrijf_blok(self, doc, b):
         return self._roep(doc, "schrijf-blok", b)
+
+    def pas_toe(self, doc, id_, bewerkingen, b):
+        return self._roep(doc, "pas-toe", {"id": id_, "bewerkingen": bewerkingen, "blok": b})
 
     def voeg_in(self, doc, na, b):
         return self._roep(doc, "voeg-in", {"na": na, "blok": b})

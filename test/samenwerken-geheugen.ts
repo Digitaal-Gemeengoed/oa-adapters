@@ -1,4 +1,5 @@
 import type { Cursor, RtcBlok, SamenwerkAdapter, VastBlok } from "../src/samenwerken/adapter.js";
+import { normaliseer, pasToe as pasToeOp, tekstVan, type Bewerking, type Kenmerken, type Stuk } from "../src/samenwerken/opmaak.js";
 
 /**
  * Een editor in het geheugen voor de toetsen van de samenwerkmodule. Gedraagt
@@ -11,6 +12,10 @@ interface Alinea {
   niveau: number;
   stijl: string;
   tekst: string;
+  /** Directe opmaak; leeg = geen. */
+  stukken?: Stuk[];
+  /** Opmaak die het model niet kent (een lettertype): moet blijven staan. */
+  lettertype?: string;
 }
 
 let teller = 0;
@@ -33,7 +38,25 @@ export class GeheugenEditor implements SamenwerkAdapter {
     const a = this.alineas[i]!;
     if (a.anker && this.vergrendeld.has(a.anker)) throw new Error("vergrendeld");
     const p = plek ?? a.tekst.length;
+    if (a.stukken) {
+      // Zoals een editor: nieuwe tekst krijgt de opmaak van het teken ervoor.
+      let n = 0;
+      let erv: Kenmerken = {};
+      for (const s of a.stukken) {
+        if (p > n && p <= n + s.t.length) erv = s.a ?? {};
+        n += s.t.length;
+      }
+      a.stukken = pasToeOp(a.stukken, [{ soort: "erbij", pos: p, tekst, a: erv }]);
+    }
     a.tekst = a.tekst.slice(0, p) + tekst + a.tekst.slice(p);
+    this.cursorOp = i;
+    this.wijzigingen++;
+  }
+  /** Opmaak zetten op tekens van..tot in alinea i (zoals de gebruiker met Ctrl+B). */
+  opmaak(i: number, van: number, tot: number, a: Kenmerken) {
+    const al = this.alineas[i]!;
+    const nu = al.stukken ?? [{ t: al.tekst }];
+    al.stukken = pasToeOp(nu, [{ soort: "opmaak", pos: van, n: tot - van, a }]);
     this.cursorOp = i;
     this.wijzigingen++;
   }
@@ -62,7 +85,7 @@ export class GeheugenEditor implements SamenwerkAdapter {
     return this.blokken();
   }
   async blokken(): Promise<RtcBlok[]> {
-    return this.alineas.map((a) => ({ id: a.anker, soort: a.soort, niveau: a.niveau, stijl: a.stijl, tekst: a.tekst }));
+    return this.alineas.map((a) => ({ id: a.anker, soort: a.soort, niveau: a.niveau, stijl: a.stijl, tekst: a.tekst, ...(a.stukken ? { stukken: normaliseer(a.stukken) } : {}) }));
   }
   async stand(): Promise<number> {
     return this.wijzigingen;
@@ -74,12 +97,22 @@ export class GeheugenEditor implements SamenwerkAdapter {
   }
   async schrijfBlok(b: VastBlok): Promise<void> {
     const a = this.alineas[this.index(b.id)]!;
-    Object.assign(a, { tekst: b.tekst, soort: b.soort, niveau: b.niveau, stijl: b.stijl });
+    Object.assign(a, { tekst: b.tekst, soort: b.soort, niveau: b.niveau, stijl: b.stijl, stukken: b.stukken ? normaliseer(b.stukken) : undefined, lettertype: undefined });
+    this.wijzigingen++;
+  }
+  /** Bewerkingen: alleen wat verandert; het lettertype blijft. */
+  pasToeAanroepen = 0;
+  async pasToe(id: string, bw: Bewerking[], b: VastBlok): Promise<void> {
+    const a = this.alineas[this.index(id)]!;
+    a.stukken = pasToeOp(a.stukken ?? [{ t: a.tekst }], bw);
+    a.tekst = tekstVan(a.stukken);
+    Object.assign(a, { soort: b.soort, niveau: b.niveau, stijl: b.stijl });
+    this.pasToeAanroepen++;
     this.wijzigingen++;
   }
   async voegIn(na: string | null, b: VastBlok): Promise<void> {
     const i = na ? this.index(na) + 1 : 0;
-    this.alineas.splice(i, 0, { anker: b.id, soort: b.soort, niveau: b.niveau, stijl: b.stijl, tekst: b.tekst });
+    this.alineas.splice(i, 0, { anker: b.id, soort: b.soort, niveau: b.niveau, stijl: b.stijl, tekst: b.tekst, ...(b.stukken ? { stukken: normaliseer(b.stukken) } : {}) });
     if (this.cursorOp !== null && this.cursorOp >= i) this.cursorOp++;
     this.wijzigingen++;
   }

@@ -1,4 +1,5 @@
 import type { Cursor, RtcBlok, SamenwerkAdapter, VastBlok } from "../samenwerken/adapter.js";
+import type { Bewerking } from "../samenwerken/opmaak.js";
 import type { LibreOfficeTekstverwerker } from "./tekstverwerker.js";
 
 /**
@@ -30,6 +31,9 @@ export class LibreOfficeSamenwerk implements SamenwerkAdapter {
   }
   async schrijfBlok(b: VastBlok): Promise<void> {
     await this.tv.rtc("POST", "schrijf", { blok: b });
+  }
+  async pasToe(id: string, bewerkingen: Bewerking[], b: VastBlok): Promise<void> {
+    await this.tv.rtc("POST", "pas-toe", { id, bewerkingen, blok: b });
   }
   async voegIn(na: string | null, b: VastBlok): Promise<void> {
     await this.tv.rtc("POST", "voeg-in", { na, blok: b });

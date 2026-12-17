@@ -23,6 +23,41 @@ VOORVOEGSEL = "_oa_"
 GRENDEL = "_oa_grendel_"
 _TEKENS = string.ascii_lowercase + string.digits
 
+# --- alineastijlen in de gedeelde naam ------------------------------------------
+# De API van LibreOffice geeft de programmatische (Engelse) namen, ook in een
+# Nederlandse LibreOffice. Ingebouwde stijlen krijgen een gedeelde naam; een stijl
+# uit het sjabloon heet "eigen:<naam>". Zelfde tabel als in kit-rtc.js.
+_GEDEELD = {
+    "Standard": "standaard", "Default Paragraph Style": "standaard", "Normal": "standaard",
+    "Text Body": "platte-tekst", "Text body": "platte-tekst", "Body Text": "platte-tekst",
+    "Title": "titel", "Subtitle": "ondertitel",
+    "Quotations": "citaat", "Quote": "citaat",
+    "List Bullet": "lijst-opsomming", "List Number": "lijst-nummering", "List Paragraph": "lijstalinea",
+    "Caption": "bijschrift", "Heading": "kop",
+}
+_EIGEN = {
+    "standaard": ["Standard"], "platte-tekst": ["Body Text", "Text Body", "Text body"],
+    "titel": ["Title"], "ondertitel": ["Subtitle"], "citaat": ["Quotations", "Quote"],
+    "lijst-opsomming": ["List Bullet"], "lijst-nummering": ["List Number"], "lijstalinea": ["List Paragraph"],
+    "bijschrift": ["Caption"], "kop": ["Heading"],
+}
+
+
+def naar_gedeeld(naam):
+    naam = naam or ""
+    if naam.startswith("Heading ") and naam[8:].isdigit():
+        return "kop%d" % int(naam[8:])
+    return _GEDEELD.get(naam, "eigen:" + naam if naam else "standaard")
+
+
+def kandidaten(gedeeld):
+    gedeeld = gedeeld or ""
+    if gedeeld.startswith("eigen:"):
+        return [gedeeld[6:]]
+    if gedeeld.startswith("kop") and gedeeld[3:].isdigit():
+        return ["Heading %d" % int(gedeeld[3:])]
+    return _EIGEN.get(gedeeld, [gedeeld] if gedeeld else [])
+
 
 class NietGevonden(Exception):
     pass
@@ -95,7 +130,96 @@ def soort_van(alinea):
 
 def _blok(alinea, id_):
     soort, niveau, stijl = soort_van(alinea)
-    return {"id": id_, "soort": soort, "niveau": niveau, "stijl": stijl, "tekst": alinea.getString()}
+    tekst = alinea.getString()
+    b = {"id": id_, "soort": soort, "niveau": niveau, "stijl": naar_gedeeld(stijl), "tekst": tekst}
+    stukken = lees_stukken(alinea)
+    if stukken is not None and "".join(x["t"] for x in stukken) == tekst:
+        b["stukken"] = stukken
+    return b
+
+
+# --- directe opmaak in de tekst --------------------------------------------------
+# Alleen directe opmaak telt (wat de alineastijl geeft niet), zoals in opmaak.ts.
+
+def _direct(obj, naam):
+    try:
+        return obj.getPropertyState(naam).value == "DIRECT_VALUE"
+    except Exception:
+        return False
+
+
+def kenmerken_van(obj):
+    a = {}
+    if _direct(obj, "CharWeight") and float(obj.CharWeight) >= 150:
+        a["b"] = True
+    if _direct(obj, "CharPosture") and obj.CharPosture.value not in ("NONE", "DONTKNOW"):
+        a["i"] = True
+    if _direct(obj, "CharUnderline") and int(obj.CharUnderline) not in (0, 18):
+        a["u"] = True
+    if _direct(obj, "CharStrikeout") and int(obj.CharStrikeout) not in (0, 3):
+        a["s"] = True
+    if _direct(obj, "CharEscapement"):
+        e = int(obj.CharEscapement)
+        if e > 0:
+            a["sup"] = True
+        elif e < 0:
+            a["sub"] = True
+    try:
+        url = obj.HyperLinkURL
+    except Exception:
+        url = ""
+    if url:
+        a["link"] = url
+    return a
+
+
+def lees_stukken(alinea):
+    """De tekst van de alinea als stukken met dezelfde kenmerken; None als dat niet lukt."""
+    uit = []
+    try:
+        for stuk in _alle(alinea.createEnumeration()):
+            t = stuk.getString()
+            if not t:
+                continue
+            a = kenmerken_van(stuk) if stuk.TextPortionType == "Text" else {}
+            if uit and uit[-1].get("a", {}) == a:
+                uit[-1]["t"] += t
+            else:
+                uit.append({"t": t, "a": a} if a else {"t": t})
+    except Exception:
+        return None
+    return uit
+
+
+def zet_kenmerken(c, a):
+    """Precies deze kenmerken op het bereik: wat er niet bij staat, terug naar de stijl."""
+    from com.sun.star.awt.FontSlant import ITALIC
+
+    def zet(naam, waarde):
+        if waarde is None:
+            try:
+                c.setPropertyToDefault(naam)
+            except Exception:
+                pass
+        else:
+            c.setPropertyValue(naam, waarde)
+
+    zet("CharWeight", 150.0 if a.get("b") else None)
+    zet("CharPosture", ITALIC if a.get("i") else None)
+    zet("CharUnderline", 1 if a.get("u") else None)
+    zet("CharStrikeout", 1 if a.get("s") else None)
+    if a.get("sup") or a.get("sub"):
+        zet("CharEscapement", 33 if a.get("sup") else -33)
+        zet("CharEscapementHeight", 58)
+    else:
+        zet("CharEscapement", None)
+        zet("CharEscapementHeight", None)
+    if a.get("link"):
+        zet("HyperLinkURL", a["link"])
+    else:
+        zet("HyperLinkURL", None)
+        zet("HyperLinkName", None)
+        zet("HyperLinkTarget", None)
 
 
 def _cursor_om(doc, bereik):
@@ -138,12 +262,18 @@ def _klopt_anker(doc, id_, alinea_tekst):
 
 
 def _stijl(doc, c, b):
-    """Stijl uit het model, of de eigen stijl voor die soort (stijlnamen verschillen per editor)."""
-    soort, niveau, _ = soort_van(c)
+    """De stijl uit het model (gedeelde naam), of anders de eigen stijl voor die soort."""
+    soort, niveau, huidig = soort_van(c)
+    stijlen = doc.getStyleFamilies().getByName("ParagraphStyles")
+    if b.get("stijl") and naar_gedeeld(huidig) == b["stijl"]:
+        return
+    for naam in kandidaten(b.get("stijl")):
+        if stijlen.hasByName(naam):
+            c.ParaStyleName = naam
+            return
     if soort == b.get("soort", "alinea") and niveau == int(b.get("niveau", 0)):
         return
-    stijlen = doc.getStyleFamilies().getByName("ParagraphStyles")
-    gewenst = b.get("stijl") or ""
+    gewenst = ""
     if b.get("soort") == "kop":
         kandidaat = gewenst if gewenst and stijlen.hasByName(gewenst) and _niveau_van_stijl(stijlen, gewenst) == int(b["niveau"]) else "Heading %d" % int(b["niveau"])
     elif b.get("soort") == "lijst":
@@ -207,11 +337,47 @@ def schrijf_blok(doc, b):
         c.setString(b.get("tekst", ""))
         c = _cursor_om(doc, c)
         _stijl(doc, c, b)
+        _zet_opmaak(doc, c, b)
         # Bij lege tekst verdwijnt de bladwijzer met de tekst, of hij omspant de alinea niet meer.
         if not _klopt_anker(doc, id_, c.getString()):
             _zet_anker(doc, c, id_)
             return {"hersteld": True}
         return {"hersteld": False}
+
+    return _met_grendel_open(doc, id_, doe)
+
+
+def pas_toe(doc, id_, bewerkingen, b):
+    """Bewerkingen binnen het anker (opmaak.ts): alleen wat verandert, de rest blijft staan."""
+
+    def doe():
+        tekst = doc.getText()
+        # De alinea zelf als houvast: haar begin blijft kloppen, ook na invoegen of
+        # weghalen aan het begin (de bladwijzer kan dan verschuiven).
+        al = _alinea_bij(alinea_cursor(doc, id_))
+
+        def op(pos, n=0):
+            c = tekst.createTextCursorByRange(al.getStart())
+            if pos:
+                c.goRight(int(pos), False)
+            if n:
+                c.goRight(int(n), True)
+            return c
+
+        for x in bewerkingen:
+            if x["soort"] == "weg":
+                op(x["pos"], x["n"]).setString("")
+            elif x["soort"] == "erbij":
+                c = op(x["pos"])
+                tekst.insertString(c, x["tekst"], False)
+                zet_kenmerken(op(x["pos"], len(x["tekst"])), x.get("a") or {})
+            elif x["soort"] == "opmaak":
+                zet_kenmerken(op(x["pos"], x["n"]), x.get("a") or {})
+        c = _cursor_om(doc, al.getStart())
+        _stijl(doc, c, b)
+        if not _klopt_anker(doc, id_, c.getString()):
+            _zet_anker(doc, c, id_)
+        return {}
 
     return _met_grendel_open(doc, id_, doe)
 
@@ -228,6 +394,7 @@ def voeg_in(doc, na, b):
         tekst.insertString(c, b.get("tekst", ""), False)
         nieuw = _cursor_om(doc, c)
         _stijl(doc, nieuw, b)
+        _zet_opmaak(doc, nieuw, b)
         _zet_anker(doc, nieuw, b["id"])
         vorige = tekst.createTextCursorByRange(nieuw.getStart())
         vorige.gotoPreviousParagraph(False)
@@ -246,8 +413,25 @@ def voeg_in(doc, na, b):
     tekst.insertString(c, b.get("tekst", ""), False)
     nieuw = _cursor_om(doc, c)
     _stijl(doc, nieuw, b)
+    _zet_opmaak(doc, nieuw, b)
     _zet_anker(doc, nieuw, b["id"])
     return {}
+
+
+def _zet_opmaak(doc, cursor_om_alinea, b):
+    """De stukken van het blok als opmaak op de (net geschreven) alinea."""
+    tekst = doc.getText()
+    pos = 0
+    for st in b.get("stukken") or [{"t": b.get("tekst", "")}]:
+        n = len(st["t"])
+        c = tekst.createTextCursorByRange(cursor_om_alinea.getStart())
+        c.gotoStartOfParagraph(False)
+        if pos:
+            c.goRight(pos, False)
+        if n:
+            c.goRight(n, True)
+            zet_kenmerken(c, st.get("a") or {})
+        pos += n
 
 
 def verwijder(doc, id_):
@@ -283,6 +467,13 @@ def verwijder(doc, id_):
         else:
             c.setString("")  # de enige alinea: leeg laten
     return {}
+
+
+def _alinea_bij(cursor_om_alinea):
+    for alinea in _alle(cursor_om_alinea.createEnumeration()):
+        if alinea.supportsService("com.sun.star.text.Paragraph"):
+            return alinea
+    raise NietGevonden("Geen alinea bij dit anker.")
 
 
 def _id_bij(doc, cursor_om_alinea):

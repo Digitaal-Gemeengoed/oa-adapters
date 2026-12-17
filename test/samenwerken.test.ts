@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import * as Y from "yjs";
 import { Samenwerken, Modelbinding, verschil, initialenVan, leesKaartjeLijf, type SamenwerkStand } from "../src/samenwerken/index.js";
 import { GeheugenEditor } from "./samenwerken-geheugen.js";
+import { bewerkingen, pasToe, type Stuk } from "../src/samenwerken/opmaak.js";
 
 /**
  * De samenwerkmodule tegen de echte samenwerkdienst (oa-samenwerken, naast
@@ -137,6 +138,67 @@ test("modelbinding: een blok met de eigen cursor wacht, en voegt daarna samen", 
   await ba.naarDocument(new Set());
   assert.equal(b.teksten()[0], "nul een twee drie");
   assert.equal(a.teksten()[0], "nul een twee drie");
+});
+
+test("opmaak: bewerkingen tussen twee standen, ook met opmaak op wat bleef staan", () => {
+  const oud: Stuk[] = [{ t: "De raad " }, { t: "besluit", a: { b: true } }, { t: " vandaag." }];
+  const nieuw: Stuk[] = [{ t: "De " }, { t: "gemeente", a: { i: true } }, { t: "raad " }, { t: "besluit", a: { b: true, link: "https://x.nl" } }, { t: " vandaag." }];
+  const bw = bewerkingen(oud, nieuw);
+  assert.deepEqual(pasToe(oud, bw), nieuw);
+  // Alleen opmaak: geen tekstbewerking.
+  const vet = bewerkingen([{ t: "abc" }], [{ t: "a" }, { t: "b", a: { b: true } }, { t: "c" }]);
+  assert.deepEqual(vet, [{ soort: "opmaak", pos: 1, n: 1, a: { b: true } }]);
+  // Opmaak eraf.
+  assert.deepEqual(bewerkingen([{ t: "ab", a: { u: true } }], [{ t: "ab" }]), [{ soort: "opmaak", pos: 0, n: 2, a: {} }]);
+});
+
+test("modelbinding: opmaak gaat mee, als bewerking; wat het model niet kent blijft staan", async () => {
+  const da = new Y.Doc();
+  const db = new Y.Doc();
+  da.on("update", (u: Uint8Array, h: unknown) => h !== "b" && Y.applyUpdate(db, u, "a"));
+  db.on("update", (u: Uint8Array, h: unknown) => h !== "a" && Y.applyUpdate(da, u, "b"));
+  const a = new GeheugenEditor("a", [{ tekst: "Het college besluit.", stukken: [{ t: "Het " }, { t: "college", a: { b: true } }, { t: " besluit." }] }, "Tweede"]);
+  const b = new GeheugenEditor("b", []);
+  const ba = new Modelbinding(da, a);
+  const bb = new Modelbinding(db, b);
+  await ba.vul();
+  await bb.sluitAan();
+  assert.deepEqual(b.alineas[0]!.stukken, [{ t: "Het " }, { t: "college", a: { b: true } }, { t: " besluit." }]);
+  // B heeft in de eerste alinea een lettertype dat het model niet kent.
+  b.alineas[0]!.lettertype = "Arial";
+  // A maakt "besluit" cursief en typt erachter, met de opmaak van het teken ervoor.
+  a.opmaak(0, 12, 19, { i: true });
+  a.typ(0, " Echt", 19);
+  await ba.vanDocument();
+  await bb.naarDocument(new Set());
+  assert.deepEqual(b.alineas[0]!.stukken, [{ t: "Het " }, { t: "college", a: { b: true } }, { t: " " }, { t: "besluit Echt", a: { i: true } }, { t: "." }]);
+  assert.equal(b.alineas[0]!.lettertype, "Arial", "via bewerkingen, niet de hele alinea opnieuw");
+  assert.ok(b.pasToeAanroepen > 0);
+  // Andersom: B haalt het vet weg.
+  b.opmaak(0, 4, 11, {});
+  await bb.vanDocument();
+  await ba.naarDocument(new Set());
+  assert.deepEqual(a.alineas[0]!.stukken, [{ t: "Het college " }, { t: "besluit Echt", a: { i: true } }, { t: "." }]);
+  assert.deepEqual(await ba.afwijkingen(), []);
+  assert.deepEqual(await bb.afwijkingen(), []);
+});
+
+test("modelbinding: een andere alineastijl gaat mee (in de gedeelde naam)", async () => {
+  const da = new Y.Doc();
+  const db = new Y.Doc();
+  da.on("update", (u: Uint8Array, h: unknown) => h !== "b" && Y.applyUpdate(db, u, "a"));
+  db.on("update", (u: Uint8Array, h: unknown) => h !== "a" && Y.applyUpdate(da, u, "b"));
+  const a = new GeheugenEditor("a", [{ tekst: "Een citaat", stijl: "standaard" }]);
+  const b = new GeheugenEditor("b", []);
+  const ba = new Modelbinding(da, a);
+  const bb = new Modelbinding(db, b);
+  await ba.vul();
+  await bb.sluitAan();
+  a.alineas[0]!.stijl = "citaat";
+  a.wijzigingen++;
+  await ba.vanDocument();
+  await bb.naarDocument(new Set());
+  assert.equal(b.alineas[0]!.stijl, "citaat");
 });
 
 // --- tegen de dienst -------------------------------------------------------------

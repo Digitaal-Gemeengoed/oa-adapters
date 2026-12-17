@@ -100,7 +100,13 @@ async function start() {
   // Een knop in de werkbalk Assistent van LibreOffice die al was ingedrukt voordat het paneel er stond.
   const wacht = (window as { __oaWacht?: Opdracht }).__oaWacht;
   // Samen bewerken (RTC 0.1): Writer met extensie 0.20.0 of nieuwer.
-  const samenwerken = soort === "tekst" && nieuwerOfGelijk(extensieVersie, "0.20.0") ? new Samenwerken(new LibreOfficeSamenwerk(tv)) : undefined;
+  let samenwerken: Samenwerken | undefined;
+  if (soort === "tekst" && nieuwerOfGelijk(extensieVersie, "0.20.0")) {
+    const sa = new LibreOfficeSamenwerk(tv);
+    // Opmaak als bewerkingen vraagt extensie 0.21.0; met 0.20.0 de hele alinea, zonder opmaak.
+    if (!nieuwerOfGelijk(extensieVersie, "0.21.0")) (sa as { pasToe?: unknown }).pasToe = undefined;
+    samenwerken = new Samenwerken(sa);
+  }
   plaatsPaneel(document.getElementById("paneel")!, adapter, { knoppen: brug.ingebed ? "boven" : "rechts", module: wacht, samenwerken });
 }
 

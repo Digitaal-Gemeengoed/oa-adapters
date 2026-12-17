@@ -19,6 +19,34 @@ function oaRtc(opdracht, a) {
   const GRENDEL = "_oa_grendel_";
   const ALINEA_EINDE = 0; // com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK
 
+  // --- alineastijlen in de gedeelde naam (zelfde tabel als oa_rtc.py) ---------------
+  const GEDEELD = {
+    Standard: "standaard", "Default Paragraph Style": "standaard", Normal: "standaard",
+    "Text Body": "platte-tekst", "Text body": "platte-tekst", "Body Text": "platte-tekst",
+    Title: "titel", Subtitle: "ondertitel", Quotations: "citaat", Quote: "citaat",
+    "List Bullet": "lijst-opsomming", "List Number": "lijst-nummering", "List Paragraph": "lijstalinea",
+    Caption: "bijschrift", Heading: "kop",
+  };
+  const EIGEN = {
+    standaard: ["Standard"], "platte-tekst": ["Body Text", "Text Body", "Text body"], titel: ["Title"], ondertitel: ["Subtitle"],
+    citaat: ["Quotations", "Quote"], "lijst-opsomming": ["List Bullet"], "lijst-nummering": ["List Number"],
+    lijstalinea: ["List Paragraph"], bijschrift: ["Caption"], kop: ["Heading"],
+  };
+  function naarGedeeld(naam) {
+    naam = String(naam || "");
+    const m = /^Heading (\d+)$/.exec(naam);
+    if (m) return "kop" + Number(m[1]);
+    if (Object.prototype.hasOwnProperty.call(GEDEELD, naam)) return GEDEELD[naam];
+    return naam ? "eigen:" + naam : "standaard";
+  }
+  function kandidaten(gedeeld) {
+    gedeeld = String(gedeeld || "");
+    if (gedeeld.startsWith("eigen:")) return [gedeeld.slice(6)];
+    const m = /^kop(\d+)$/.exec(gedeeld);
+    if (m) return ["Heading " + Number(m[1])];
+    return EIGEN[gedeeld] || (gedeeld ? [gedeeld] : []);
+  }
+
   function Fout(soort, melding) {
     const e = new Error(melding);
     e.oaSoort = soort;
@@ -90,7 +118,130 @@ function oaRtc(opdracht, a) {
   }
   function blok(alinea, id) {
     const s = soortVan(alinea);
-    return { id, soort: s.soort, niveau: s.niveau, stijl: s.stijl, tekst: String(alinea.getString()) };
+    const tekst = String(alinea.getString());
+    const b = { id, soort: s.soort, niveau: s.niveau, stijl: naarGedeeld(s.stijl), tekst };
+    const stukken = leesStukken(alinea);
+    if (stukken && stukken.map((x) => x.t).join("") === tekst) b.stukken = stukken;
+    return b;
+  }
+
+  // --- directe opmaak in de tekst (zoals oa_rtc.py en opmaak.ts) ----------------------
+  function direct(obj, naam) {
+    try {
+      return /DIRECT_VALUE/.test(String(obj.getPropertyState(naam)));
+    } catch (e) {
+      return false;
+    }
+  }
+  function enumNaam(v) {
+    return String(v && typeof v === "object" && "value" in v ? v.value : v);
+  }
+  function kenmerkenVan(obj) {
+    const a = {};
+    if (direct(obj, "CharWeight") && Number(p(obj, "CharWeight")) >= 150) a.b = true;
+    if (direct(obj, "CharPosture") && !/^(NONE|DONTKNOW|0)$/.test(enumNaam(p(obj, "CharPosture")))) a.i = true;
+    if (direct(obj, "CharUnderline") && ![0, 18].includes(Number(p(obj, "CharUnderline")))) a.u = true;
+    if (direct(obj, "CharStrikeout") && ![0, 3].includes(Number(p(obj, "CharStrikeout")))) a.s = true;
+    if (direct(obj, "CharEscapement")) {
+      const e = Number(p(obj, "CharEscapement"));
+      if (e > 0) a.sup = true;
+      else if (e < 0) a.sub = true;
+    }
+    let url = "";
+    try {
+      url = String(p(obj, "HyperLinkURL") || "");
+    } catch (e) {
+      url = "";
+    }
+    if (url) a.link = url;
+    return a;
+  }
+  const zelfde = (x, y) => JSON.stringify(x || {}) === JSON.stringify(y || {});
+  function leesStukken(alinea) {
+    const uit = [];
+    try {
+      for (const stuk of alle(alinea.createEnumeration())) {
+        const t = String(stuk.getString());
+        if (!t) continue;
+        const a = p(stuk, "TextPortionType") === "Text" ? kenmerkenVan(stuk) : {};
+        const vorige = uit[uit.length - 1];
+        if (vorige && zelfde(vorige.a, a)) vorige.t += t;
+        else uit.push(Object.keys(a).length ? { t, a } : { t });
+      }
+    } catch (e) {
+      return null;
+    }
+    return uit;
+  }
+  /** Precies deze kenmerken op het bereik: wat er niet bij staat, terug naar de stijl. */
+  function zetKenmerken(c, a) {
+    a = a || {};
+    const naarStijl = (naam) => {
+      try {
+        c.setPropertyToDefault(naam);
+      } catch (e) {
+        /* niet te zetten */
+      }
+    };
+    const zetOf = (naam, waarde) => (waarde === null ? naarStijl(naam) : zet(c, naam, waarde));
+    zetOf("CharWeight", a.b ? 150 : null);
+    zetOf("CharPosture", a.i ? uno.idl.com.sun.star.awt.FontSlant.ITALIC : null);
+    zetOf("CharUnderline", a.u ? 1 : null);
+    zetOf("CharStrikeout", a.s ? 1 : null);
+    if (a.sup || a.sub) {
+      zetOf("CharEscapement", a.sup ? 33 : -33);
+      zetOf("CharEscapementHeight", 58);
+    } else {
+      zetOf("CharEscapement", null);
+      zetOf("CharEscapementHeight", null);
+    }
+    if (a.link) zetOf("HyperLinkURL", a.link);
+    else ["HyperLinkURL", "HyperLinkName", "HyperLinkTarget"].forEach(naarStijl);
+  }
+  /** De stukken van het blok als opmaak op de (net geschreven) alinea. */
+  function zetOpmaak(doc, bereik, b) {
+    const tekst = doc.getText();
+    let pos = 0;
+    for (const st of b.stukken || [{ t: b.tekst || "" }]) {
+      const n = st.t.length;
+      const c = tekst.createTextCursorByRange(bereik.getStart());
+      c.gotoStartOfParagraph(false);
+      if (pos) c.goRight(pos, false);
+      if (n) {
+        c.goRight(n, true);
+        zetKenmerken(c, st.a);
+      }
+      pos += n;
+    }
+  }
+  function alineaBij(bereik) {
+    for (const el of alle(bereik.createEnumeration())) {
+      if (el.supportsService("com.sun.star.text.Paragraph")) return el;
+    }
+    throw Fout("niet-uitvoerbaar", "Geen alinea bij dit anker.");
+  }
+  function pasToe(doc, id, bewerkingen, b) {
+    return metGrendelOpen(doc, id, function () {
+      const tekst = doc.getText();
+      const al = alineaBij(alineaCursor(doc, id));
+      const op = (pos, n) => {
+        const c = tekst.createTextCursorByRange(al.getStart());
+        if (pos) c.goRight(pos, false);
+        if (n) c.goRight(n, true);
+        return c;
+      };
+      for (const x of bewerkingen || []) {
+        if (x.soort === "weg") op(x.pos, x.n).setString("");
+        else if (x.soort === "erbij") {
+          tekst.insertString(op(x.pos, 0), x.tekst, false);
+          zetKenmerken(op(x.pos, x.tekst.length), x.a);
+        } else if (x.soort === "opmaak") zetKenmerken(op(x.pos, x.n), x.a);
+      }
+      const c = cursorOm(doc, al.getStart());
+      zetStijl(doc, c, b);
+      if (!kloptAnker(doc, id, c.getString())) zetAnker(doc, c, id);
+      return {};
+    });
   }
   function cursorOm(doc, bereik) {
     const c = doc.getText().createTextCursorByRange(bereik.getStart());
@@ -129,9 +280,16 @@ function oaRtc(opdracht, a) {
   /** Stijl uit het model, of de eigen stijl voor die soort (stijlnamen verschillen per editor). */
   function zetStijl(doc, c, b) {
     const nu = soortVan(c);
-    if (nu.soort === (b.soort || "alinea") && nu.niveau === Number(b.niveau || 0)) return;
     const stijlen = doc.getStyleFamilies().getByName("ParagraphStyles");
-    const gewenst = b.stijl || "";
+    if (b.stijl && naarGedeeld(nu.stijl) === b.stijl) return;
+    for (const naam of kandidaten(b.stijl)) {
+      if (stijlen.hasByName(naam)) {
+        zet(c, "ParaStyleName", naam);
+        return;
+      }
+    }
+    if (nu.soort === (b.soort || "alinea") && nu.niveau === Number(b.niveau || 0)) return;
+    const gewenst = "";
     let kandidaat;
     if (b.soort === "kop")
       kandidaat = gewenst && stijlen.hasByName(gewenst) && niveauVanStijl(stijlen, gewenst) === Number(b.niveau) ? gewenst : "Heading " + Number(b.niveau);
@@ -184,6 +342,7 @@ function oaRtc(opdracht, a) {
       c.setString(b.tekst || "");
       c = cursorOm(doc, c);
       zetStijl(doc, c, b);
+      zetOpmaak(doc, c, b);
       if (!kloptAnker(doc, b.id, c.getString())) {
         zetAnker(doc, c, b.id);
         return { hersteld: true };
@@ -201,6 +360,7 @@ function oaRtc(opdracht, a) {
       tekst.insertString(c, b.tekst || "", false);
       const nieuw = cursorOm(doc, c);
       zetStijl(doc, nieuw, b);
+      zetOpmaak(doc, nieuw, b);
       zetAnker(doc, nieuw, b.id);
       const vorige = tekst.createTextCursorByRange(nieuw.getStart());
       vorige.gotoPreviousParagraph(false);
@@ -217,6 +377,7 @@ function oaRtc(opdracht, a) {
     tekst.insertString(c, b.tekst || "", false);
     const nieuw = cursorOm(doc, c);
     zetStijl(doc, nieuw, b);
+    zetOpmaak(doc, nieuw, b);
     zetAnker(doc, nieuw, b.id);
     return {};
   }
@@ -314,6 +475,8 @@ function oaRtc(opdracht, a) {
         return { ok: true, waarde: ankersLeggen(doc, false) };
       case "schrijf-blok":
         return { ok: true, waarde: schrijfBlok(doc, a) };
+      case "pas-toe":
+        return { ok: true, waarde: pasToe(doc, a.id, a.bewerkingen, a.blok) };
       case "voeg-in":
         return { ok: true, waarde: voegIn(doc, a.na || null, a.blok) };
       case "verwijder":

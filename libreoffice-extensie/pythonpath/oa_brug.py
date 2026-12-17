@@ -329,6 +329,8 @@ class Brug:
                 return {"blokken": h(lambda: rtc.blokken(doc))}
             if methode == "POST" and pad == "/rtc/schrijf":
                 return h(lambda: rtc.schrijf_blok(doc, lichaam["blok"]))
+            if methode == "POST" and pad == "/rtc/pas-toe":
+                return h(lambda: rtc.pas_toe(doc, lichaam["id"], lichaam["bewerkingen"], lichaam["blok"]))
             if methode == "POST" and pad == "/rtc/voeg-in":
                 return h(lambda: rtc.voeg_in(doc, lichaam.get("na"), lichaam["blok"]))
             if methode == "POST" and pad == "/rtc/verwijder":

@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.42.0 — 2026-12-17
+
+- Samen bewerken: opmaak in de tekst en alineastijlen gaan mee (stap 1 en 2 na RTC 0.1).
+  - **Opmaak in de tekst:** vet, cursief, onderstreept, doorgehaald, superscript, subscript en links, als kenmerken in het gedeelde model (`src/samenwerken/opmaak.ts`). Alleen directe opmaak telt; wat de alineastijl geeft (een kop is vet) niet.
+  - **Schrijven als bewerkingen** (`pasToe`): weg, erbij en opmaak op een plek in de alinea, in plaats van de hele alinea te vervangen. Wat het model niet kent (lettertype, markering, tekenopmaakprofiel) blijft daardoor staan. Voorheen verdween opmaak in een alinea die een ander had gewijzigd.
+  - **Alineastijlen** in een gedeelde naam (`kop2`, `standaard`, `platte-tekst`, `citaat`, `eigen:<naam>` …), met een vertaaltabel per editor; elke stijl gaat mee, niet alleen kop, lijst of alinea. Een stijl die de ontvanger niet heeft, valt terug op kop/lijst/alinea.
+  - LibreOffice-extensie 0.21.0 (`oa_rtc.py`, route `/rtc/pas-toe`); met 0.20.0 werkt samen bewerken zoals voorheen, zonder opmaak. Collabora-extensie 0.3.0 (`kit-rtc.js`, dezelfde toetsen als de Python-kant).
+  - Toetsen: bewerkingen tussen twee standen, de binding met opmaak en stijl, en in LibreOffice: directe opmaak lezen, bewerkingen toepassen met een lettertype dat blijft staan, schrijven en invoegen met opmaak, gedeelde stijlnamen en een eigen stijl uit het sjabloon.
+
 ## 0.41.0 — 2026-12-17
 
 - Samen bewerken (RTC 0.1, W3 met de adapters voor LibreOffice en Collabora). Zie `claude/OA-ontwerp-samen-bewerken.md`.

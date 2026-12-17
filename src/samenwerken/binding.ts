@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import type { RtcBlok, SamenwerkAdapter, VastBlok } from "./adapter.js";
+import { aanwezig, bewerkingen, gelijkeKenmerken, normaliseer, uitDelta, voorYjs, type Stuk } from "./opmaak.js";
 
 /**
  * De modelbinding: houdt het gedeelde model (Y.Doc) en het document in de
@@ -8,8 +9,8 @@ import type { RtcBlok, SamenwerkAdapter, VastBlok } from "./adapter.js";
  * Het model:
  *
  *   blokken: Y.Array<Y.Map>  in documentvolgorde
- *     id, soort, niveau, stijl: waarden
- *     tekst: Y.Text
+ *     id, soort, niveau, stijl: waarden (stijl in de gedeelde naam)
+ *     tekst: Y.Text, met de directe opmaak als kenmerken (opmaak.ts)
  *
  * De binding onthoudt de *basis*: hoe het document eruitzag na de laatste
  * keer dat het met het model gelijk was. Zo is het een drieweg-vergelijking:
@@ -59,12 +60,14 @@ export class Modelbinding {
       const id = m.get("id");
       if (typeof id !== "string") continue;
       const t = m.get("tekst");
+      const stukken = t instanceof Y.Text ? uitDelta(t.toDelta()) : normaliseer([{ t: String(t ?? "") }]);
       uit.push({
         id,
         soort: (m.get("soort") as VastBlok["soort"]) ?? "alinea",
         niveau: Number(m.get("niveau") ?? 0),
         stijl: String(m.get("stijl") ?? ""),
-        tekst: t instanceof Y.Text ? t.toString() : String(t ?? ""),
+        tekst: stukken.map((x) => x.t).join(""),
+        stukken,
       });
     }
     return uit;
@@ -141,17 +144,26 @@ export class Modelbinding {
         if (i2 < 0) continue; // door een ander verwijderd; dat volgt in naarDocument
         const m = this.model.get(i2);
         let gewijzigd = false;
-        if (oud.tekst !== b.tekst) {
+        if (!gelijkeStukken(stukkenVan(oud), stukkenVan(b))) {
           const t = m.get("tekst") as Y.Text;
-          const v = verschil(oud.tekst, b.tekst);
-          // De plek is in de basis. Heeft een ander het blok intussen gewijzigd (nog niet in
-          // mijn document), dan schuift die plek mee met wat de ander deed.
-          const pos = Math.min(verschuif(v.pos, verschil(oud.tekst, t.toString())), t.length);
-          if (v.weg) t.delete(pos, Math.min(v.weg, t.length - pos));
-          if (v.erbij) t.insert(pos, v.erbij);
+          if (t.toString() === oud.tekst) {
+            // Het gewone geval: het model is nog gelijk aan de basis. Tekst en opmaak precies.
+            for (const x of bewerkingen(stukkenVan(oud), stukkenVan(b))) {
+              if (x.soort === "weg") t.delete(x.pos, x.n);
+              else if (x.soort === "erbij") t.insert(x.pos, x.tekst, voorYjs(x.a));
+              else t.format(x.pos, x.n, voorYjs(x.a));
+            }
+          } else {
+            // Een ander wijzigde dit blok intussen (zeldzaam, door de grendel): alleen de tekst,
+            // op een plek die meeschuift met wat de ander deed.
+            const v = verschil(oud.tekst, b.tekst);
+            const pos = Math.min(verschuif(v.pos, verschil(oud.tekst, t.toString())), t.length);
+            if (v.weg) t.delete(pos, Math.min(v.weg, t.length - pos));
+            if (v.erbij) t.insert(pos, v.erbij);
+          }
           gewijzigd = true;
         }
-        if (oud.soort !== b.soort || oud.niveau !== b.niveau) {
+        if (oud.soort !== b.soort || oud.niveau !== b.niveau || oud.stijl !== b.stijl) {
           m.set("soort", b.soort);
           m.set("niveau", b.niveau);
           m.set("stijl", b.stijl);
@@ -187,10 +199,12 @@ export class Modelbinding {
         await this.adapter.voegIn(vorige, b);
         this.basis.set(b.id, b);
         n++;
-      } else if (oud.tekst !== b.tekst || oud.soort !== b.soort || oud.niveau !== b.niveau) {
+      } else if (verschilt(oud, b)) {
         if (bezet.has(b.id)) wachtend.push(b.id);
         else {
-          await this.adapter.schrijfBlok(b);
+          // Liefst als bewerkingen: dan blijft staan wat het model niet kent (lettertype, markering …).
+          if (this.adapter.pasToe) await this.adapter.pasToe(b.id, bewerkingen(stukkenVan(oud), stukkenVan(b)), b);
+          else await this.adapter.schrijfBlok(b);
           this.basis.set(b.id, b);
           n++;
         }
@@ -210,7 +224,7 @@ export class Modelbinding {
     const uit: string[] = [];
     for (const b of this.modelBlokken()) {
       const l = lokaal.get(b.id);
-      if (!l || l.tekst !== b.tekst || l.soort !== b.soort || l.niveau !== b.niveau) uit.push(b.id);
+      if (!l || verschilt(l, b)) uit.push(b.id);
     }
     return uit;
   }
@@ -237,8 +251,28 @@ function maakBlok(b: VastBlok): Y.Map<unknown> {
   m.set("soort", b.soort);
   m.set("niveau", b.niveau);
   m.set("stijl", b.stijl);
-  m.set("tekst", new Y.Text(b.tekst));
+  const t = new Y.Text();
+  let pos = 0;
+  for (const s of stukkenVan(b)) {
+    t.insert(pos, s.t, aanwezig(s.a ?? {}));
+    pos += s.t.length;
+  }
+  m.set("tekst", t);
   return m;
+}
+
+/** De stukken van een blok; zonder stukken: de tekst zonder opmaak. */
+export function stukkenVan(b: Pick<RtcBlok, "tekst" | "stukken">): Stuk[] {
+  return normaliseer(b.stukken ?? [{ t: b.tekst }]);
+}
+
+function gelijkeStukken(a: Stuk[], b: Stuk[]): boolean {
+  return a.length === b.length && a.every((x, i) => x.t === b[i]!.t && gelijkeKenmerken(x.a, b[i]!.a));
+}
+
+/** Verschilt het blok in tekst, opmaak, soort, niveau of stijl? */
+function verschilt(a: RtcBlok, b: RtcBlok): boolean {
+  return a.soort !== b.soort || a.niveau !== b.niveau || a.stijl !== b.stijl || !gelijkeStukken(stukkenVan(a), stukkenVan(b));
 }
 
 /** Een plek in de oude tekst, na een wijziging `r` van een ander. */

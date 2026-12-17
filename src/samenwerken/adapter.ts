@@ -6,6 +6,8 @@
  * `_oa_<id>`). Tabellen en afbeeldingen doen in 0.1 niet mee: ze komen niet
  * in het model en blijven alleen-lezen voor de anderen.
  */
+import type { Bewerking, Stuk } from "./opmaak.js";
+
 export type Bloksoort = "alinea" | "kop" | "lijst";
 
 export interface RtcBlok {
@@ -14,9 +16,15 @@ export interface RtcBlok {
   soort: Bloksoort;
   /** 1–6 bij een kop, 1–9 bij een lijst, anders 0. */
   niveau: number;
-  /** Naam van de alineastijl in deze editor (verschilt per editor en taal). */
+  /**
+   * De alineastijl, in de gedeelde naam: "kop2", "standaard", "citaat" …, of
+   * "eigen:<naam>" voor een stijl uit het sjabloon. De adapter vertaalt van en
+   * naar de namen van zijn editor (zie stijlen.ts).
+   */
   stijl: string;
   tekst: string;
+  /** De tekst met directe opmaak; zonder: de hele tekst zonder opmaak. */
+  stukken?: Stuk[];
 }
 
 export type VastBlok = RtcBlok & { id: string };
@@ -49,6 +57,12 @@ export interface SamenwerkAdapter {
   ontgrendel(id: string): Promise<void>;
   /** De ankers met een grendel van de assistent (ook van een vorige sessie). */
   grendels(): Promise<string[]>;
+  /**
+   * Bewerkingen binnen het anker toepassen (tekst en opmaak), in plaats van de
+   * hele alinea te vervangen: wat het model niet kent, blijft zo staan. `blok`
+   * is de nieuwe stand, voor de stijl en als terugval.
+   */
+  pasToe?(id: string, bewerkingen: Bewerking[], blok: VastBlok): Promise<void>;
   /** De cursor naar het begin van dit blok (Ga naar, in de module Samenwerken). */
   gaNaar?(id: string): Promise<void>;
 }

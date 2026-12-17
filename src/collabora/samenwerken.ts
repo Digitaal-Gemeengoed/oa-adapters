@@ -1,4 +1,5 @@
 import type { Cursor, RtcBlok, SamenwerkAdapter, VastBlok } from "../samenwerken/adapter.js";
+import type { Bewerking } from "../samenwerken/opmaak.js";
 import type { CollaboraKitTekstverwerker } from "./kit-tekstverwerker.js";
 
 /**
@@ -40,6 +41,9 @@ export class CollaboraSamenwerk implements SamenwerkAdapter {
   }
   async schrijfBlok(b: VastBlok): Promise<void> {
     await this.tv.rtc("schrijf-blok", b);
+  }
+  async pasToe(id: string, bewerkingen: Bewerking[], b: VastBlok): Promise<void> {
+    await this.tv.rtc("pas-toe", { id, bewerkingen, blok: b });
   }
   async voegIn(na: string | null, b: VastBlok): Promise<void> {
     await this.tv.rtc("voeg-in", { na, blok: b });

@@ -101,6 +101,9 @@ class Brug:
         return {"__h": self._handvat(v)}
 
     def naar_py(self, v):
+        import uno
+        if isinstance(v, dict) and "__enum" in v:
+            return uno.Enum(v["__enum"], v["value"])
         if isinstance(v, dict) and "__h" in v:
             return self.objecten[v["__h"]]
         if isinstance(v, list):

@@ -78,7 +78,7 @@ class TestRtc(unittest.TestCase):
         # Word noemt het "Kop 2"; die stijl is er hier niet: dan Heading 2.
         self.R.schrijf_blok(self.doc, dict(b[2], soort="kop", niveau=2, stijl="Kop 2"))
         n = self.R.blokken(self.doc)[2]
-        self.assertEqual((n["soort"], n["niveau"], n["stijl"]), ("kop", 2, "Heading 2"))
+        self.assertEqual((n["soort"], n["niveau"], n["stijl"]), ("kop", 2, "kop2"))
         self.R.schrijf_blok(self.doc, dict(n, soort="alinea", niveau=0, stijl="Normal"))
         self.assertEqual(self.R.blokken(self.doc)[2]["soort"], "alinea")
 
@@ -142,6 +142,87 @@ class TestRtc(unittest.TestCase):
                 self.assertEqual(self.R.grendels(d2), [], ext)
             finally:
                 d2.close(True)
+
+    # --- opmaak in de tekst en gedeelde stijlnamen (RTC 1 en 2) ---------------------
+
+    def _maak_opmaak(self):
+        """'Het college besluit vandaag.' met 'college' vet (direct) en een lettertype op 'vandaag'."""
+        doc = nieuw(self.ctx, [("Het college besluit vandaag.", "Standard"), ("Kop", "Heading 1")])
+        t = doc.getText()
+        c = t.createTextCursor()
+        c.gotoStart(False)
+        c.goRight(4, False)
+        c.goRight(7, True)
+        c.CharWeight = 150.0
+        c.gotoStart(False)
+        c.goRight(20, False)
+        c.goRight(7, True)
+        c.CharFontName = "DejaVu Serif"
+        return doc
+
+    def test_stukken_alleen_directe_opmaak(self):
+        doc = self._maak_opmaak()
+        try:
+            b = self.R.ankers_leggen(doc)
+            self.assertEqual(b[0]["stukken"], [{"t": "Het "}, {"t": "college", "a": {"b": True}}, {"t": " besluit vandaag."}])
+            # Een kop is vet door de stijl, niet direct: geen kenmerk.
+            self.assertEqual(b[1].get("stukken"), [{"t": "Kop"}])
+            self.assertEqual((b[0]["stijl"], b[1]["stijl"]), ("standaard", "kop1"))
+        finally:
+            doc.close(True)
+
+    def test_bewerkingen_tekst_en_opmaak_lettertype_blijft(self):
+        doc = self._maak_opmaak()
+        try:
+            b = self.R.ankers_leggen(doc)[0]
+            bw = [
+                {"soort": "weg", "pos": 0, "n": 4},
+                {"soort": "erbij", "pos": 0, "tekst": "Nu ", "a": {"i": True}},
+                {"soort": "opmaak", "pos": 3, "n": 7, "a": {}},
+                {"soort": "opmaak", "pos": 11, "n": 7, "a": {"u": True, "link": "https://haarlem.nl"}},
+            ]
+            self.R.pas_toe(doc, b["id"], bw, dict(b, stijl="citaat"))
+            n = self.R.blokken(doc)[0]
+            self.assertEqual(n["tekst"], "Nu college besluit vandaag.")
+            self.assertEqual(n["stukken"], [{"t": "Nu ", "a": {"i": True}}, {"t": "college "}, {"t": "besluit", "a": {"u": True, "link": "https://haarlem.nl"}}, {"t": " vandaag."}])
+            self.assertEqual(n["stijl"], "citaat")
+            self.assertEqual(n["id"], b["id"])
+            self.assertEqual(self.R._bladwijzer(doc, b["id"]).getAnchor().getString(), n["tekst"])
+            # Het lettertype op "vandaag" (geen kenmerk van het model) staat er nog.
+            c = doc.getText().createTextCursor()
+            c.gotoStart(False)
+            c.goRight(19, False)
+            c.goRight(7, True)
+            self.assertEqual(c.getString(), "vandaag")
+            self.assertEqual(c.CharFontName, "DejaVu Serif")
+        finally:
+            doc.close(True)
+
+    def test_schrijven_en_invoegen_met_opmaak(self):
+        b = self.R.ankers_leggen(self.doc)
+        stukken = [{"t": "Zie "}, {"t": "bijlage", "a": {"b": True, "i": True}}, {"t": "."}]
+        self.R.schrijf_blok(self.doc, dict(b[1], tekst="Zie bijlage.", stukken=stukken))
+        self.R.voeg_in(self.doc, b[1]["id"], {"id": "nieuw003", "soort": "alinea", "niveau": 0, "stijl": "standaard", "tekst": "x2", "stukken": [{"t": "x"}, {"t": "2", "a": {"sup": True}}]})
+        n = self.R.blokken(self.doc)
+        self.assertEqual(n[1]["stukken"], stukken)
+        self.assertEqual(n[2]["stukken"], [{"t": "x"}, {"t": "2", "a": {"sup": True}}])
+
+    def test_gedeelde_stijlnamen(self):
+        if self.R is not rtc:
+            self.assertEqual(self.R.blokken(self.doc)[0]["stijl"], "kop1")
+            return
+        self.assertEqual(rtc.naar_gedeeld("Heading 3"), "kop3")
+        self.assertEqual(rtc.naar_gedeeld("Text Body"), "platte-tekst")
+        self.assertEqual(rtc.naar_gedeeld("Haarlem Tussenkop"), "eigen:Haarlem Tussenkop")
+        self.assertEqual(rtc.kandidaten("eigen:Haarlem Tussenkop"), ["Haarlem Tussenkop"])
+        self.assertEqual(rtc.kandidaten("kop2"), ["Heading 2"])
+        # Een eigen stijl uit het sjabloon gaat één op één mee.
+        stijlen = self.doc.getStyleFamilies().getByName("ParagraphStyles")
+        s = self.doc.createInstance("com.sun.star.style.ParagraphStyle")
+        stijlen.insertByName("Haarlem Tussenkop", s)
+        b = self.R.ankers_leggen(self.doc)
+        self.R.schrijf_blok(self.doc, dict(b[2], stijl="eigen:Haarlem Tussenkop"))
+        self.assertEqual(self.R.blokken(self.doc)[2]["stijl"], "eigen:Haarlem Tussenkop")
 
     def test_snelheid_groot_document(self):
         doc = nieuw(self.ctx, [("Alinea %d met wat tekst om te lezen" % i, "Standard") for i in range(300)])
