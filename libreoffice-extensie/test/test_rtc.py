@@ -224,6 +224,33 @@ class TestRtc(unittest.TestCase):
         self.R.schrijf_blok(self.doc, dict(b[2], stijl="eigen:Haarlem Tussenkop"))
         self.assertEqual(self.R.blokken(self.doc)[2]["stijl"], "eigen:Haarlem Tussenkop")
 
+    def test_opmaakprofielen_afdruk_en_overnemen(self):
+        if self.R is not rtc:
+            self.skipTest("overnemen alleen in LibreOffice op de eigen computer")
+        import base64
+        a0 = rtc.stijl_afdruk(self.doc)
+        self.assertEqual(rtc.stijl_afdruk(self.doc), a0, "gelijk zolang niets verandert")
+        # Gewone tekstwijziging: afdruk gelijk.
+        b = rtc.ankers_leggen(self.doc)
+        rtc.schrijf_blok(self.doc, dict(b[1], tekst="Andere tekst"))
+        self.assertEqual(rtc.stijl_afdruk(self.doc), a0)
+        # Een ander document met een grotere Heading 1: dat is de "vastgelegde versie".
+        ander = nieuw(self.ctx, [("Nota", "Heading 1"), ("Iets anders", "Standard")])
+        try:
+            ander.getStyleFamilies().getByName("ParagraphStyles").getByName("Heading 1").CharHeight = 26.0
+            pad = os.path.join(tempfile.mkdtemp(), "versie.odt")
+            ander.storeToURL(uno.systemPathToFileUrl(pad), (p("FilterName", "writer8"),))
+        finally:
+            ander.close(True)
+        with open(pad, "rb") as f:
+            inhoud = base64.b64encode(f.read()).decode()
+        rtc.neem_stijlen_over(self.doc, inhoud, "odt")
+        self.assertEqual(self.doc.getStyleFamilies().getByName("ParagraphStyles").getByName("Heading 1").CharHeight, 26.0)
+        self.assertNotEqual(rtc.stijl_afdruk(self.doc), a0)
+        # De tekst en de ankers blijven.
+        self.assertEqual([x["tekst"] for x in rtc.blokken(self.doc)], ["Nota", "Andere tekst", "Voorstel"])
+        self.assertEqual([x["id"] for x in rtc.blokken(self.doc)], [x["id"] for x in b])
+
     def test_snelheid_groot_document(self):
         doc = nieuw(self.ctx, [("Alinea %d met wat tekst om te lezen" % i, "Standard") for i in range(300)])
         try:

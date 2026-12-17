@@ -546,3 +546,76 @@ def ruim_op(doc):
     """Bij sluiten van het paneel: grendels weg (anders gaan ze mee in het bestand)."""
     for id_ in grendels(doc):
         ontgrendel(doc, id_)
+
+
+# --- opmaakprofielen (RTC stap 4) ------------------------------------------------
+# Een afdruk van de definities van de alinea- en tekenopmaakprofielen die in gebruik
+# of zelf gemaakt zijn; verandert als iemand een profiel wijzigt. Overnemen laadt
+# alleen de profielen uit een vastgelegde versie; de tekst blijft staan.
+
+_PROFIELEIGENSCHAPPEN = (
+    "ParentStyle", "FollowStyle", "CharFontName", "CharHeight", "CharWeight", "CharPosture", "CharColor",
+    "CharUnderline", "ParaTopMargin", "ParaBottomMargin", "ParaLeftMargin", "ParaRightMargin",
+    "ParaFirstLineIndent", "ParaAdjust", "ParaLineSpacing", "OutlineLevel", "NumberingStyleName",
+)
+
+
+def _waarde(v):
+    if hasattr(v, "value") and hasattr(v, "typeName"):  # opsomming
+        return v.value
+    if hasattr(v, "typeName") and not hasattr(v, "queryInterface"):  # struct
+        return repr(tuple(sorted((k, getattr(v, k)) for k in dir(v) if not k.startswith("_") and not callable(getattr(v, k)))))
+    return v
+
+
+def stijl_afdruk(doc):
+    import hashlib
+    delen = []
+    families = doc.getStyleFamilies()
+    for familie in ("ParagraphStyles", "CharacterStyles"):
+        f = families.getByName(familie)
+        for naam in sorted(f.getElementNames()):
+            st = f.getByName(naam)
+            try:
+                if not (st.isInUse() or st.isUserDefined()):
+                    continue
+            except Exception:
+                pass
+            info = st.getPropertySetInfo()
+            for e in _PROFIELEIGENSCHAPPEN:
+                if info.hasPropertyByName(e):
+                    try:
+                        delen.append("%s/%s/%s=%r" % (familie, naam, e, _waarde(st.getPropertyValue(e))))
+                    except Exception:
+                        pass
+    return hashlib.sha1("\n".join(delen).encode("utf-8")).hexdigest()
+
+
+def neem_stijlen_over(doc, inhoud_base64, formaat):
+    """De opmaakprofielen uit dit bestand laden (alinea, teken, nummering); paginaprofielen niet."""
+    import base64
+    import os
+    import tempfile
+    from com.sun.star.beans import PropertyValue
+
+    def p(n, w):
+        x = PropertyValue()
+        x.Name = n
+        x.Value = w
+        return x
+
+    ext = "".join(c for c in (formaat or "odt").lower() if c.isalnum())[:5] or "odt"
+    fd, pad = tempfile.mkstemp(prefix="oa-stijlen-", suffix="." + ext)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(base64.b64decode(inhoud_base64))
+        doc.getStyleFamilies().loadStylesFromURL(uno.systemPathToFileUrl(pad), (
+            p("LoadTextStyles", True), p("LoadNumberingStyles", True), p("LoadFrameStyles", True),
+            p("LoadPageStyles", False), p("OverwriteStyles", True),
+        ))
+    finally:
+        try:
+            os.unlink(pad)
+        except OSError:
+            pass
+    return {}

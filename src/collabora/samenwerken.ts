@@ -60,7 +60,11 @@ export class CollaboraSamenwerk implements SamenwerkAdapter {
   grendels(): Promise<string[]> {
     return this.tv.rtc<string[]>("grendels");
   }
-  async gaNaar(id: string): Promise<void> {
-    await this.tv.rtc("ga-naar", { id });
+  async gaNaar(id: string, kolom?: number): Promise<void> {
+    await this.tv.rtc("ga-naar", { id, kolom: kolom ?? 0 });
+  }
+  /** Overnemen (neemStijlenOver) kan in de kit nog niet: daar moet het bestand naar de server; dan herladen. */
+  stijlAfdruk(): Promise<string> {
+    return this.tv.rtc<string>("stijl-afdruk");
   }
 }

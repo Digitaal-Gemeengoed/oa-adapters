@@ -329,6 +329,10 @@ class Brug:
                 return {"blokken": h(lambda: rtc.blokken(doc))}
             if methode == "POST" and pad == "/rtc/schrijf":
                 return h(lambda: rtc.schrijf_blok(doc, lichaam["blok"]))
+            if methode == "GET" and pad == "/rtc/stijl-afdruk":
+                return {"afdruk": h(lambda: rtc.stijl_afdruk(doc))}
+            if methode == "POST" and pad == "/rtc/stijlen-overnemen":
+                return h(lambda: rtc.neem_stijlen_over(doc, lichaam["inhoud"], lichaam.get("formaat")), 60)
             if methode == "POST" and pad == "/rtc/pas-toe":
                 return h(lambda: rtc.pas_toe(doc, lichaam["id"], lichaam["bewerkingen"], lichaam["blok"]))
             if methode == "POST" and pad == "/rtc/voeg-in":

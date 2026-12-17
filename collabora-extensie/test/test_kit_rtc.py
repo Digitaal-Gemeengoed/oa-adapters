@@ -96,6 +96,12 @@ class TestKitRtc(test_rtc.TestRtc):
         super().setUpClass()
         cls.R = KitRtc(cls.ctx)
 
+    def test_stijl_afdruk_in_de_kit(self):
+        a0 = self.R._roep(self.doc, "stijl-afdruk")
+        self.assertEqual(self.R._roep(self.doc, "stijl-afdruk"), a0)
+        self.doc.getStyleFamilies().getByName("ParagraphStyles").getByName("Heading 1").CharHeight = 30.0
+        self.assertNotEqual(self.R._roep(self.doc, "stijl-afdruk"), a0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

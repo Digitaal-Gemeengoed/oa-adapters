@@ -125,7 +125,7 @@ export class GeheugenEditor implements SamenwerkAdapter {
   async cursor(): Promise<Cursor | null> {
     if (this.cursorOp === null) return null;
     const a = this.alineas[this.cursorOp];
-    return a ? { id: a.anker, kolom: 0 } : null;
+    return a ? { id: a.anker, kolom: this.kolomOp } : null;
   }
   async vergrendel(id: string, door: string): Promise<void> {
     this.index(id);
@@ -137,7 +137,19 @@ export class GeheugenEditor implements SamenwerkAdapter {
   async grendels(): Promise<string[]> {
     return [...this.vergrendeld.keys()];
   }
-  async gaNaar(id: string): Promise<void> {
+  kolomOp = 0;
+  async gaNaar(id: string, kolom?: number): Promise<void> {
     this.cursorOp = this.index(id);
+    this.kolomOp = kolom ?? 0;
+  }
+  /** Opmaakprofielen: een getal dat de test ophoogt; overnemen neemt dat van het bestand. */
+  profielen = "v1";
+  overgenomen: { inhoud: string; formaat: string }[] = [];
+  async stijlAfdruk(): Promise<string> {
+    return this.profielen;
+  }
+  async neemStijlenOver(bestand: { inhoud: string; formaat: string }): Promise<void> {
+    this.overgenomen.push(bestand);
+    this.profielen = bestand.inhoud;
   }
 }

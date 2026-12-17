@@ -105,6 +105,8 @@ async function start() {
     const sa = new LibreOfficeSamenwerk(tv);
     // Opmaak als bewerkingen vraagt extensie 0.21.0; met 0.20.0 de hele alinea, zonder opmaak.
     if (!nieuwerOfGelijk(extensieVersie, "0.21.0")) (sa as { pasToe?: unknown }).pasToe = undefined;
+    // Opmaakprofielen (afdruk en overnemen) vragen extensie 0.22.0.
+    if (!nieuwerOfGelijk(extensieVersie, "0.22.0")) Object.assign(sa, { stijlAfdruk: undefined, neemStijlenOver: undefined });
     samenwerken = new Samenwerken(sa);
   }
   plaatsPaneel(document.getElementById("paneel")!, adapter, { knoppen: brug.ingebed ? "boven" : "rechts", module: wacht, samenwerken });

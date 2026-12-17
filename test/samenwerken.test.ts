@@ -48,7 +48,7 @@ async function totDat(f: () => boolean | Promise<boolean>, ms = 4000, wat = "voo
   throw new Error(`${wat} niet bereikt binnen ${ms} ms`);
 }
 
-function deelnemer(editor: GeheugenEditor, object: string, wie: { s: string; n: string; r?: "schrijven" | "lezen" }) {
+function deelnemer(editor: GeheugenEditor, object: string, wie: { s: string; n: string; r?: "schrijven" | "lezen" }, haalVersie?: (v: number) => Promise<{ inhoud: string; formaat: string }>) {
   const sw = new Samenwerken(editor, { tik: 40, basis: `http://127.0.0.1:${poort}/` });
   let stand!: SamenwerkStand;
   sw.abonneer((s) => (stand = s));
@@ -58,6 +58,7 @@ function deelnemer(editor: GeheugenEditor, object: string, wie: { s: string; n: 
       kaartje: maakKaartje({ o: object, g: "haarlem", s: wie.s, n: wie.n, r: wie.r ?? "schrijven", e: Math.floor(Date.now() / 1000) + 60, ...(modus === "exclusief" ? { m: "exclusief" } : {}) }, SLEUTEL),
       adres: "/",
     }),
+    haalVersie,
   });
   return { sw, editor, get stand() {
     return stand;
@@ -313,6 +314,64 @@ test("verbinding weg en terug: wat intussen is getypt, gaat niet verloren", { sk
   ans.editor.typ(0, " (online)");
   await totDat(() => bram.stand.fase === "verbonden", 4000, "Bram terug");
   await totDat(() => gelijk(ans.editor, bram.editor) && ans.editor.teksten()[1] === "Twee (offline)" && bram.editor.teksten()[0] === "Een (online)", 4000, "samengevoegd");
+  await bram.sw.verlaat();
+  await ans.sw.verlaat();
+});
+
+test("cursors: de plek van een ander als relatieve positie, ook als die intussen voor de cursor typt; en de kaart", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  const object = randomUUID();
+  const ans = deelnemer(new GeheugenEditor("libreoffice", ["Titel", "Een lange alinea met tekst"]), object, { s: "ans", n: "Ans de Vries" });
+  await ans.sw.doeMee();
+  await totDat(() => ans.stand.fase === "verbonden");
+  const bram = deelnemer(new GeheugenEditor("collabora", []), object, { s: "bram", n: "Bram" });
+  await bram.sw.doeMee();
+  await totDat(() => bram.stand.fase === "verbonden" && gelijk(ans.editor, bram.editor));
+  const id = ans.editor.alineas[1]!.anker!;
+  // Ans zet haar cursor achter "Een lange".
+  await ans.editor.gaNaar(id, 9);
+  await totDat(() => bram.stand.deelnemers.some((d) => !d.zelf && d.blok === id && d.kolom === 9), 3000, "plek van Ans bij Bram");
+  // Ans typt vóór haar cursor; haar cursor schuift mee (zoals in de editor).
+  ans.editor.typ(1, "Nog ", 0);
+  ans.editor.kolomOp = 13;
+  await totDat(() => bram.stand.deelnemers.some((d) => !d.zelf && d.kolom === 13), 3000, "plek schuift mee");
+  // De kaart: twee blokken, met lengte en begin.
+  await totDat(() => bram.stand.kaart[1]?.lengte === 30, 3000, "kaart bij Bram");
+  assert.deepEqual(bram.stand.kaart.map((b) => [b.lengte, b.begin.slice(0, 8)]), [[5, "Titel"], [30, "Nog Een "]]);
+  // Ga naar: naar de plek van Ans.
+  await bram.sw.gaNaar(id, 13);
+  assert.equal(bram.editor.kolomOp, 13);
+  await bram.sw.verlaat();
+  await ans.sw.verlaat();
+});
+
+test("opmaakprofielen: melding bij de ander, en na een vastgelegde versie overnemen", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  const object = randomUUID();
+  const ans = deelnemer(new GeheugenEditor("libreoffice", ["Nota"]), object, { s: "ans", n: "Ans" });
+  await ans.sw.doeMee();
+  await totDat(() => ans.stand.fase === "verbonden");
+  const gehaald: number[] = [];
+  const bram = deelnemer(new GeheugenEditor("libreoffice", []), object, { s: "bram", n: "Bram" }, async (v) => (gehaald.push(v), { inhoud: "v2", formaat: "odt" }));
+  await bram.sw.doeMee();
+  await totDat(() => bram.stand.fase === "verbonden" && gelijk(ans.editor, bram.editor));
+  await wacht(800); // beide hebben hun eerste afdruk
+  // Ans wijzigt een opmaakprofiel.
+  ans.editor.profielen = "v2";
+  await totDat(() => bram.stand.banners.some((b) => b.soort === "stijlen" && /Ans heeft opmaakprofielen gewijzigd/.test(b.tekst)), 4000, "melding bij Bram");
+  // Ans legt versie 5 vast: Bram kan de profielen overnemen.
+  ans.sw.versieVastgelegd({ versie: 5 });
+  await totDat(() => bram.stand.stijlenOvernemen?.versie === 5, 3000, "overnemen bij Bram");
+  assert.equal(bram.stand.stijlenOvernemen!.kan, true);
+  await bram.sw.neemStijlenOver();
+  assert.deepEqual(gehaald, [5]);
+  assert.deepEqual(bram.editor.overgenomen, [{ inhoud: "v2", formaat: "odt" }]);
+  assert.equal(bram.stand.stijlenOvernemen, null);
+  // Overnemen is geen eigen wijziging: Ans krijgt geen melding terug.
+  await wacht(800);
+  assert.equal(ans.stand.banners.some((b) => b.soort === "stijlen"), false);
+  // Een versie zonder gewijzigde profielen: alleen een melding.
+  ans.sw.versieVastgelegd({ versie: 6 });
+  await totDat(() => bram.stand.banners.some((b) => b.soort === "versie" && /versie 6/.test(b.tekst)), 3000, "versie 6");
+  assert.equal(bram.stand.stijlenOvernemen, null);
   await bram.sw.verlaat();
   await ans.sw.verlaat();
 });

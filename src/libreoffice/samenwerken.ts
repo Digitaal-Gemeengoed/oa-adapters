@@ -50,7 +50,13 @@ export class LibreOfficeSamenwerk implements SamenwerkAdapter {
   async grendels(): Promise<string[]> {
     return (await this.tv.rtc<{ grendels: string[] }>("GET", "grendels")).grendels;
   }
-  async gaNaar(id: string): Promise<void> {
-    await this.tv.rtc("POST", "ga-naar", { id });
+  async gaNaar(id: string, kolom?: number): Promise<void> {
+    await this.tv.rtc("POST", "ga-naar", { id, kolom: kolom ?? 0 });
+  }
+  async stijlAfdruk(): Promise<string> {
+    return (await this.tv.rtc<{ afdruk: string }>("GET", "stijl-afdruk")).afdruk;
+  }
+  async neemStijlenOver(bestand: { inhoud: string; formaat: string }): Promise<void> {
+    await this.tv.rtc("POST", "stijlen-overnemen", bestand);
   }
 }

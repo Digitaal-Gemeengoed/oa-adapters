@@ -466,6 +466,45 @@ function oaRtc(opdracht, a) {
     return {};
   }
 
+  // --- opmaakprofielen: een afdruk van de definities (zoals oa_rtc.stijl_afdruk) -----------
+  const PROFIELEIGENSCHAPPEN = [
+    "ParentStyle", "FollowStyle", "CharFontName", "CharHeight", "CharWeight", "CharPosture", "CharColor",
+    "CharUnderline", "ParaTopMargin", "ParaBottomMargin", "ParaLeftMargin", "ParaRightMargin",
+    "ParaFirstLineIndent", "ParaAdjust", "OutlineLevel", "NumberingStyleName",
+  ];
+  function stijlAfdruk(doc) {
+    const delen = [];
+    const families = doc.getStyleFamilies();
+    for (const familie of ["ParagraphStyles", "CharacterStyles"]) {
+      const f = families.getByName(familie);
+      for (const naam of Array.from(f.getElementNames()).map(String).sort()) {
+        const st = f.getByName(naam);
+        try {
+          if (!(st.isInUse() || st.isUserDefined())) continue;
+        } catch (e) {
+          /* geen XStyle: meenemen */
+        }
+        for (const e of PROFIELEIGENSCHAPPEN) {
+          let w;
+          try {
+            w = p(st, e);
+          } catch (x) {
+            continue;
+          }
+          if (w === undefined) continue;
+          delen.push(familie + "/" + naam + "/" + e + "=" + enumNaam(w));
+        }
+      }
+    }
+    const tekst = delen.join("\n");
+    let h = 0x811c9dc5;
+    for (let i = 0; i < tekst.length; i++) {
+      h ^= tekst.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return ("0000000" + h.toString(16)).slice(-8) + ":" + delen.length;
+  }
+
   try {
     const doc = document_();
     switch (opdracht) {
@@ -491,6 +530,8 @@ function oaRtc(opdracht, a) {
         return { ok: true, waarde: cursor(doc) };
       case "ga-naar":
         return { ok: true, waarde: gaNaar(doc, a.id, a.kolom) };
+      case "stijl-afdruk":
+        return { ok: true, waarde: stijlAfdruk(doc) };
       case "ruim-op":
         for (const id of grendels(doc)) ontgrendel(doc, id);
         return { ok: true, waarde: null };

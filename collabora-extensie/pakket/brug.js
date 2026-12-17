@@ -15,7 +15,7 @@
   "use strict";
   var TOEGESTAAN = ["status", "blokken", "opdracht", "toon", "eigenschap", "schrijf-eigenschap", "eigenschappen", "standaardeigenschap", "tekst-vervangen", "selectie", "rtc"];
   // Samen bewerken (kit-rtc.js): alleen deze opdrachten van oaRtc.
-  var RTC = ["ankers-leggen", "blokken", "schrijf-blok", "pas-toe", "voeg-in", "verwijder", "vergrendel", "ontgrendel", "grendels", "cursor", "ga-naar", "ruim-op"];
+  var RTC = ["ankers-leggen", "blokken", "schrijf-blok", "pas-toe", "voeg-in", "verwijder", "vergrendel", "ontgrendel", "grendels", "cursor", "ga-naar", "ruim-op", "stijl-afdruk"];
   var melding = document.getElementById("melding");
   var paneel = document.getElementById("paneel");
   var paneelHerkomst = null;

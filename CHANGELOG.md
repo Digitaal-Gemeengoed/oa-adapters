@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.43.0 — 2026-12-17
+
+- Samen bewerken: de cursors van anderen en het overnemen van opmaakprofielen (stap 3 en 4).
+  - **Cursors**: de plek in de alinea gaat mee in de aanwezigheid als relatieve positie in het model (`Y.RelativePosition`), dus los van hoe een editor tekens telt en blijvend juist als er intussen getypt wordt. De samenwerkmodule geeft het paneel de kaart van het document (`kaart`) en per deelnemer de plek (`kolom`). *Ga naar* gaat naar die plek. In het document zelf tekent de assistent niets (dat zou het document wijzigen).
+  - **Opmaakprofielen**: de adapter geeft een afdruk van de profielen (`stijlAfdruk`); verandert die, dan krijgen de anderen een melding via het model. Legt de wijziger daarna een versie vast, dan kunnen de anderen de profielen uit die versie overnemen (`neemStijlenOver`, in LibreOffice met `loadStylesFromURL`; paginaprofielen niet, want die dragen kop- en voetteksten). De tekst blijft staan.
+  - LibreOffice-extensie 0.22.0 (`/rtc/stijl-afdruk`, `/rtc/stijlen-overnemen`, *Ga naar* met plek). Collabora-extensie 0.4.0: de afdruk wel, overnemen nog niet (dan opnieuw openen).
+- oa-paneel 0.30.0.
+
 ## 0.42.0 — 2026-12-17
 
 - Samen bewerken: opmaak in de tekst en alineastijlen gaan mee (stap 1 en 2 na RTC 0.1).

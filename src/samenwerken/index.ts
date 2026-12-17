@@ -10,6 +10,7 @@ export {
   type Banner,
   type Besluit,
   type Deelnemer,
+  type KaartBlok,
   type Kaartje,
   type Modus,
   type SamenwerkOpties,

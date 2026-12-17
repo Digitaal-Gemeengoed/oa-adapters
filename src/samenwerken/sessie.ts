@@ -46,14 +46,26 @@ export interface Deelnemer {
   kleur: string;
   editor: string;
   blok: string | null;
+  /** De plek in de tekst van dat blok, in mijn model (omgerekend via een relatieve positie). */
+  kolom: number | null;
   zelf: boolean;
   /** Langer dan 30 seconden niets gedaan. */
   gedimd: boolean;
 }
 
+/** Eén blok op de kaart van het document in het paneel. */
+export interface KaartBlok {
+  id: string;
+  soort: "alinea" | "kop" | "lijst";
+  niveau: number;
+  lengte: number;
+  /** Het begin van de tekst, voor de tooltip. */
+  begin: string;
+}
+
 export interface Banner {
   id: number;
-  soort: "uitnodiging" | "versie" | "geweigerd" | "verbinding" | "toegang" | "info";
+  soort: "uitnodiging" | "versie" | "geweigerd" | "verbinding" | "toegang" | "stijlen" | "info";
   tekst: string;
 }
 
@@ -76,6 +88,13 @@ export interface SamenwerkStand {
   vragen: { vraagId: string; naam: string }[];
   wachtOpToegang: boolean;
   laatsteVersie: { versie: number; door: string } | null;
+  /** De blokken van het document, voor de kaart met de cursors van de anderen. */
+  kaart: KaartBlok[];
+  /**
+   * Een ander heeft opmaakprofielen gewijzigd en een versie vastgelegd: overnemen.
+   * kan: false als deze editor dat (nog) niet kan; dan herladen.
+   */
+  stijlenOvernemen: { versie: number; door: string; kan: boolean } | null;
   banners: Banner[];
   melding: string | null;
 }
@@ -130,6 +149,17 @@ export function leesKaartjeLijf(k: string): { o: string; g: string; s: string; n
 }
 
 type Luisteraar = (s: SamenwerkStand) => void;
+/** Gedeelde gegevens naast de blokken: wijzigingen in opmaakprofielen, vastgelegde versies. */
+const META = "meta";
+
+function naarBase64(b: Uint8Array): string {
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s);
+}
+function vanBase64(s: string): Uint8Array {
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
 const VAN_DIENST = Symbol("dienst");
 
 export class Samenwerken {
@@ -158,6 +188,11 @@ export class Samenwerken {
   private gewensteModus: Modus = "open";
   private laatsteCursor: string | null = null;
   private toegepast = new Map<string, string>(); // grendels: blok → door
+  private laatsteKolom: number | null = null;
+  private haalVersie: ((versie: number) => Promise<{ inhoud: string; formaat: string }>) | null = null;
+  private stijlAfdruk: string | null = null;
+  private stijlTik = 0;
+  private stijlenGewijzigd = false;
   private bannerTeller = 0;
 
   constructor(
@@ -178,11 +213,12 @@ export class Samenwerken {
   }
 
   /** Het paneel weet welk object open is: meldingen aan (wie heeft het nog meer open). */
-  koppel(o: { object: string; kaartje: (modus?: Modus) => Promise<Kaartje> }): void {
+  koppel(o: { object: string; kaartje: (modus?: Modus) => Promise<Kaartje>; haalVersie?: (versie: number) => Promise<{ inhoud: string; formaat: string }> }): void {
     if (this.object === o.object) return;
     this.ontkoppel();
     this.object = o.object;
     this.haalKaartje = o.kaartje;
+    this.haalVersie = o.haalVersie ?? null;
     this.zet({ fase: "klaar" });
     void this.openMeldingen();
   }
@@ -253,8 +289,40 @@ export class Samenwerken {
     this.stuurJson(SOORT.opslaan, {});
   }
 
-  async gaNaar(blok: string): Promise<void> {
-    await this.adapter.gaNaar?.(blok);
+  async gaNaar(blok: string, kolom?: number): Promise<void> {
+    await this.adapter.gaNaar?.(blok, kolom);
+  }
+
+  /**
+   * Het paneel heeft een versie vastgelegd. De anderen horen het via het model;
+   * had ik opmaakprofielen gewijzigd, dan kunnen zij die nu overnemen.
+   */
+  versieVastgelegd(v: { versie: number }): void {
+    if (!this.doc || !this.ik || this.stand.rol !== "schrijven") return;
+    this.doc.getMap(META).set("versie", { versie: v.versie, door: this.ik.naam, sub: this.ik.sub, tijd: Date.now(), stijlen: this.stijlenGewijzigd });
+    this.stijlenGewijzigd = false;
+    this.zet({ laatsteVersie: { versie: v.versie, door: this.ik.naam } });
+  }
+
+  /** De opmaakprofielen uit de laatst vastgelegde versie overnemen (alleen de profielen, niet de tekst). */
+  async neemStijlenOver(): Promise<void> {
+    const o = this.stand.stijlenOvernemen;
+    if (!o) return;
+    if (!this.adapter.neemStijlenOver || !this.haalVersie) {
+      this.banner("info", "Overnemen kan in deze editor nog niet. Sluit het document en open het opnieuw om de nieuwe opmaakprofielen te krijgen.", true);
+      return;
+    }
+    try {
+      const bestand = await this.haalVersie(o.versie);
+      await this.adapter.neemStijlenOver(bestand);
+      // Mijn nieuwe afdruk is geen eigen wijziging: niet doorgeven.
+      this.stijlAfdruk = (await this.adapter.stijlAfdruk?.()) ?? null;
+      this.zet({ stijlenOvernemen: null });
+      this.banners((b) => b.filter((x) => x.soort !== "stijlen"));
+      this.banner("info", `De opmaakprofielen van versie ${o.versie} zijn overgenomen.`, true);
+    } catch (e) {
+      this.banner("info", `Overnemen is niet gelukt: ${(e as Error).message}`, true);
+    }
   }
 
   sluitBanner(id: number): void {
@@ -375,6 +443,11 @@ export class Samenwerken {
       encoding.writeVarUint(e, SOORT.sync);
       syncProtocol.writeUpdate(e, u);
       this.stuur(encoding.toUint8Array(e));
+    });
+    // Berichten van anderen via het model: opmaakprofielen gewijzigd, versie vastgelegd.
+    doc.getMap(META).observe((ev, tr) => {
+      if (tr.origin !== VAN_DIENST || !this.bindingKlaar) return;
+      for (const sleutel of ev.keysChanged) this.bijMeta(sleutel, doc.getMap(META).get(sleutel) as Record<string, unknown> | undefined);
     });
     awareness.on("update", ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, herkomst: unknown) => {
       const veranderd = added.concat(updated, removed);
@@ -561,8 +634,10 @@ export class Samenwerken {
       if (this.stand.rol === "schrijven" && this.ws?.readyState === 1) actief = (await binding.vanDocument()) > 0;
       const c = await this.adapter.cursor();
       const blok = c?.id ?? null;
-      if (blok !== this.laatsteCursor) actief = true;
+      const kolom = c ? c.kolom : null;
+      if (blok !== this.laatsteCursor || kolom !== this.laatsteKolom) actief = true;
       this.laatsteCursor = blok;
+      this.laatsteKolom = kolom;
       if (actief) this.zetAanwezigheid();
       await this.werkGrendelsBij();
       if (this.modelVeranderd && this.binding === binding) {
@@ -570,6 +645,8 @@ export class Samenwerken {
         const w = await binding.naarDocument(new Set(blok ? [blok] : []));
         if (w.wachtend.length) this.modelVeranderd = true;
       }
+      this.werkKaartBij();
+      await this.kijkNaarStijlen();
     } catch (e) {
       this.zet({ melding: (e as Error).message });
     } finally {
@@ -577,14 +654,76 @@ export class Samenwerken {
     }
   }
 
+  private bijMeta(sleutel: string, w: Record<string, unknown> | undefined): void {
+    if (!w || w.sub === this.ik?.sub) return;
+    const door = String(w.door ?? "Een collega");
+    if (sleutel === "stijlen") {
+      this.banner("stijlen", `${door} heeft opmaakprofielen gewijzigd; ze komen mee met de volgende versie.`, true);
+    } else if (sleutel === "versie") {
+      const versie = Number(w.versie);
+      this.zet({ laatsteVersie: { versie, door } });
+      if (w.stijlen) {
+        this.banners((b) => b.filter((x) => x.soort !== "stijlen"));
+        this.zet({ stijlenOvernemen: { versie, door, kan: !!this.adapter.neemStijlenOver && !!this.haalVersie } });
+      } else this.banner("versie", `${door} heeft versie ${versie} vastgelegd.`, true);
+    }
+  }
+
+  /** Eigen wijziging van de opmaakprofielen? Niet elke tik: het kost wat. */
+  private async kijkNaarStijlen(): Promise<void> {
+    if (!this.adapter.stijlAfdruk || this.stand.rol !== "schrijven" || ++this.stijlTik % 10 !== 1) return;
+    const nu = await this.adapter.stijlAfdruk();
+    if (this.stijlAfdruk !== null && nu !== this.stijlAfdruk && this.doc && this.ik) {
+      this.stijlenGewijzigd = true;
+      this.doc.getMap(META).set("stijlen", { door: this.ik.naam, sub: this.ik.sub, tijd: Date.now() });
+    }
+    this.stijlAfdruk = nu;
+  }
+
+  private werkKaartBij(): void {
+    if (!this.binding) return;
+    const kaart: KaartBlok[] = this.binding.modelBlokken().map((b) => ({ id: b.id, soort: b.soort, niveau: b.niveau, lengte: b.tekst.length, begin: b.tekst.slice(0, 60) }));
+    if (JSON.stringify(kaart) !== JSON.stringify(this.stand.kaart)) this.zet({ kaart });
+  }
+
   private zetAanwezigheid(): void {
     if (!this.awareness || !this.ik) return;
+    // De plek als relatieve positie in het model: blijft kloppen als anderen intussen in
+    // het blok typen, en hangt niet af van hoe een editor tekens telt.
+    let rel: string | null = null;
+    const t = this.laatsteCursor ? this.tekstVan(this.laatsteCursor) : null;
+    if (t && this.laatsteKolom !== null) {
+      const r = Y.createRelativePositionFromTypeIndex(t, Math.min(this.laatsteKolom, t.length));
+      rel = naarBase64(Y.encodeRelativePosition(r));
+    }
     this.awareness.setLocalState({
       gebruiker: { sub: this.ik.sub, naam: this.ik.naam, initialen: initialenVan(this.ik.naam), kleur: kleurVan(this.ik.sub) },
       editor: this.adapter.editor,
       blok: this.laatsteCursor,
+      kolom: this.laatsteKolom,
+      rel,
       actief: Date.now(),
     });
+  }
+
+  private tekstVan(blok: string): Y.Text | null {
+    if (!this.binding) return null;
+    for (const m of this.binding.model.toArray()) if (m.get("id") === blok) return (m.get("tekst") as Y.Text) ?? null;
+    return null;
+  }
+
+  /** De plek van een ander, in mijn model; zonder relatieve positie de kolom zoals hij hem gaf. */
+  private kolomVan(blok: string | null, rel: unknown, kolom: unknown): number | null {
+    if (!blok) return null;
+    if (typeof rel === "string" && this.doc) {
+      try {
+        const abs = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(vanBase64(rel)), this.doc);
+        if (abs) return abs.index;
+      } catch {
+        /* oud of ongeldig: dan de kolom */
+      }
+    }
+    return typeof kolom === "number" ? kolom : null;
   }
 
   private werkDeelnemersBij(): void {
@@ -593,7 +732,7 @@ export class Samenwerken {
     const grens = (this.opties.grendelS ?? 30) * 1000;
     const deelnemers: Deelnemer[] = [];
     for (const [client, s] of this.awareness.getStates()) {
-      const st = s as { gebruiker?: { sub?: string; naam?: string; initialen?: string; kleur?: string }; editor?: string; blok?: string | null; actief?: number };
+      const st = s as { gebruiker?: { sub?: string; naam?: string; initialen?: string; kleur?: string }; editor?: string; blok?: string | null; kolom?: number | null; rel?: string | null; actief?: number };
       if (!st.gebruiker) continue;
       const naam = st.gebruiker.naam ?? "?";
       deelnemers.push({
@@ -604,6 +743,7 @@ export class Samenwerken {
         kleur: st.gebruiker.kleur ?? kleurVan(st.gebruiker.sub ?? naam),
         editor: st.editor ?? "",
         blok: st.blok ?? null,
+        kolom: this.kolomVan(st.blok ?? null, st.rel, st.kolom),
         zelf: client === this.doc.clientID,
         gedimd: nu - Number(st.actief ?? 0) > grens,
       });
@@ -726,6 +866,8 @@ function beginStand(): SamenwerkStand {
     vragen: [],
     wachtOpToegang: false,
     laatsteVersie: null,
+    kaart: [],
+    stijlenOvernemen: null,
     banners: [],
     melding: null,
   };

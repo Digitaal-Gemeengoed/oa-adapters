@@ -63,8 +63,15 @@ export interface SamenwerkAdapter {
    * is de nieuwe stand, voor de stijl en als terugval.
    */
   pasToe?(id: string, bewerkingen: Bewerking[], blok: VastBlok): Promise<void>;
-  /** De cursor naar het begin van dit blok (Ga naar, in de module Samenwerken). */
-  gaNaar?(id: string): Promise<void>;
+  /** De cursor naar dit blok, op deze plek in de tekst (Ga naar, in de module Samenwerken). */
+  gaNaar?(id: string, kolom?: number): Promise<void>;
+  /**
+   * Een afdruk van de opmaakprofielen (de definities van de stijlen): verandert
+   * als iemand een profiel wijzigt. Alleen binnen dezelfde editor vergelijkbaar.
+   */
+  stijlAfdruk?(): Promise<string>;
+  /** De opmaakprofielen uit dit bestand (een vastgelegde versie) overnemen; de tekst blijft. */
+  neemStijlenOver?(bestand: { inhoud: string; formaat: string }): Promise<void>;
 }
 
 /** Vingerafdruk zoals in kit-rtc.js en oa_rtc.py: op soort en niveau, niet op de stijlnaam. */
