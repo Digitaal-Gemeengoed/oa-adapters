@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.40.1 — 2026-12-17
+
+- Spike W1 samen bewerken (RTC 0.1), in `spikes/rtc/`; los van het paneel en de Collabora-extensie.
+  - `collabora/kit-rtc.js`: ankers (verborgen bladwijzers `_oa_<id>` om elke alinea), blok vervangen, cursor, grendel (beveiligde sectie) en vingerafdrukken via UNO; 15 tests tegen een echte LibreOffice.
+  - `word/rtc-word.ts` en de spikepagina `/spikes/rtc/word/` voor het takenvenster van Word: draait S1–S4 en S6 en toont per stap de uitkomst en de tijd.
+  - Bevindingen in `spikes/rtc/README.md`.
+
 ## 0.40.0 — 2026-12-15
 
 - Pdf: de metadata in het bestand, zoals bij kantoorbestanden. Titel, omschrijving, auteur en trefwoorden in het Info-woordenboek én de XMP-metadata (zodat ze overeenkomen, PDF/A), de taal in /Lang, de overige velden als eigen Info-velden, de afdruk als /OaAfdruk. Alles als incrementele update: de bestaande bytes blijven gelijk. Lezen ook: wat al in de pdf stond, wordt een voorstel. In de verkenner (`oa_verkenner/pdf.py`, verkenner 0.11.0) en in Nextcloud (`samenwerk/pdfbestand.ts`), met dezelfde testbestanden in `test/data`.
