@@ -1,5 +1,15 @@
 # Wijzigingen
 
+## 0.45.0 — 2026-12-17
+
+- Samen bewerken in **Word** (desktop en web): `src/word/samenwerken.ts` (`WordSamenwerk`), aangesloten in het takenvenster (WordApi 1.4 of nieuwer).
+  - Lezen en schrijven via de **OOXML van de alinea** (`src/word/ooxml-rtc.ts`): Office.js kan niet vanaf teken n bewerken, dus voert de adapter de bewerkingen uit op de runs en zet de alinea terug met `insertOoxml`. Elke run houdt zijn eigen opmaak (lettertype, kleur, markering); bladwijzers, velden en afbeeldingen blijven op hun plek. Links als `w:hyperlink` met eigen relaties; `w:rPr` in de volgorde die Word eist.
+  - Ankers als verborgen bladwijzers; stijlen via `styleBuiltIn` (taalonafhankelijk) en de gedeelde namen; de grendel als inhoudsbesturingselement dat niet bewerkt mag worden, met de naam als zichtbaar label (*Ans typt hier*).
+  - Snel: `onParagraphChanged`/`Added`/`Deleted` (WordApi 1.6) en de selectie; zonder 1.6 een afdruk van de tekst als teller. Alleen het blok van de cursor lezen.
+  - Opmaakprofielen: de afdruk (WordApi 1.5); overnemen kan in Word nog niet (dan opnieuw openen).
+  - **Niet getoetst in een echte Word.** Het OOXML-deel wel: `test/word-rtc.test.ts` met een docx uit LibreOffice (`test/data/rtc-word-pakket.xml`), en heen en terug via LibreOffice (tekst, opmaak, ankers en het lettertype blijven).
+- `.gitignore`: `test/data/` stond (onbedoeld) uitgesloten door de regel `data/`; nu niet meer. Daardoor ontbraken ook de testbestanden van de pdf- en handtekeningtoetsen in git.
+
 ## 0.44.0 — 2026-12-17
 
 - Samen bewerken: **snellere adapters**. Van typen bij de een tot de tekst bij de ander: van ±700 ms naar ±20 ms (gemeten in `test/samenwerken.test.ts`, twee deelnemers via de echte samenwerkdienst op dezelfde machine; over het netwerk komt de reistijd erbij).

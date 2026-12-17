@@ -6,6 +6,8 @@ import { WordTekstverwerker } from "../src/word/tekstverwerker";
 import { ExcelAdapter } from "../src/office/excel";
 import { PowerPointAdapter } from "../src/office/powerpoint";
 import { koppelSessie, statusbalk } from "../src/host/statusbalk";
+import { WordSamenwerk } from "../src/word/samenwerken";
+import { Samenwerken } from "../src/samenwerken";
 import "./word.css";
 
 /**
@@ -36,7 +38,9 @@ function start(sessie: string) {
   // Na opnieuw inloggen (sessie verlopen): het oude paneel eerst weg, dan een nieuw met de nieuwe sessie.
   weghalen?.();
   const adapter = maakAdapter();
-  weghalen = plaatsPaneel(document.getElementById("paneel")!, adapter, { sessie, module: gewenst, opnieuwInloggen: inloggen });
+  // Samen bewerken in Word: bladwijzers vragen WordApi 1.4.
+  const samenwerken = host === Office.HostType.Word && Office.context.requirements.isSetSupported("WordApi", "1.4") ? new Samenwerken(new WordSamenwerk()) : undefined;
+  weghalen = plaatsPaneel(document.getElementById("paneel")!, adapter, { sessie, module: gewenst, opnieuwInloggen: inloggen, samenwerken });
   geplaatst = true;
 }
 
