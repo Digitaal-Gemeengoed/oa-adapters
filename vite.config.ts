@@ -9,6 +9,7 @@ import { defineConfig } from "vite";
 //   /libreoffice/      het paneel naast LibreOffice op de eigen computer
 //   /collabora-proef/  proef: Collabora Online met de assistent als extensie erin
 //   /collabora-extensie/ proef: het paneel in die extensie (collabora-extensie/pakket)
+//   /eurooffice-extensie/ proef: het paneel in de plugin voor Euro-Office (eurooffice-plugin/pakket)
 //   /spikes/rtc/word/  spike W1 samen bewerken, in het takenvenster van Word
 const pagina = (p: string) => resolve(__dirname, p);
 
@@ -31,6 +32,7 @@ export default defineConfig({
         verkennerKoppel: pagina("verkenner/koppel.html"),
         collaboraProef: pagina("collabora-proef/index.html"),
         collaboraExtensie: pagina("collabora-extensie/index.html"),
+        euroofficeExtensie: pagina("eurooffice-extensie/index.html"),
         // Spike W1 RTC (alleen op de tak spike/rtc-w1)
         rtcSpikeWord: pagina("spikes/rtc/word/index.html"),
       },

@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.46.0 — 2026-12-17
+
+- **Euro-Office** (proef): de Office Assistent als plugin in de editor (`eurooffice-plugin/pakket`), met het paneel op `oa.<domein>/eurooffice-extensie/` (`EuroOfficeKitTekstverwerker`, `EuroOfficeSamenwerk`). Zelfde opzet en berichten als de Collabora-extensie.
+  - `kit.js`: lezen en beoordelen, herstellen op een plek (kopniveau, kopregel, alternatieve tekst, linktekst), tonen, eigenschappen, tekst vervangen (heel woord), selectie — met de Office JavaScript API.
+  - `kit-rtc.js`: samen bewerken. Ankers als verborgen bladwijzers `_oa_<id>` (gelijk aan LibreOffice en Word), schrijven per teken met behoud van de opmaak van de bron-run, grendel als vergrendeld inhoudsbesturingselement met label, cursor en *ga naar*, teller uit de geschiedenis van de editor.
+  - `test/eurooffice-kit.test.ts` tegen een nagebootste editor. **Niet getoetst in een echte Euro-Office**; zie `eurooffice-plugin/README.md`.
+- `CollaboraKitTekstverwerker`: naam van de editor in meldingen instelbaar (voor Euro-Office).
+
 ## 0.45.0 — 2026-12-17
 
 - Samen bewerken in **Word** (desktop en web): `src/word/samenwerken.ts` (`WordSamenwerk`), aangesloten in het takenvenster (WordApi 1.4 of nieuwer).

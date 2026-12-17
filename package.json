@@ -1,7 +1,7 @@
 {
   "name": "@digitaalgemeengoed/oa-adapters",
-  "version": "0.45.0",
-  "description": "Adapters per werkomgeving voor de Office Assistent: demo-tekstverwerker, Microsoft Word, Collabora Online en LibreOffice.",
+  "version": "0.46.0",
+  "description": "Adapters per werkomgeving voor de Office Assistent: demo-tekstverwerker, Microsoft Word, Collabora Online, Euro-Office en LibreOffice.",
   "license": "EUPL-1.2",
   "type": "module",
   "main": "./src/index.ts",

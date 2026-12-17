@@ -13,9 +13,11 @@ type KitAntwoord = { ok: true; waarde: unknown } | { ok: false; fout: "gewijzigd
  * LibreOffice-tekstverwerker, dus onder de gewone StructuurAdapter.
  */
 export class CollaboraKitTekstverwerker implements Tekstverwerker {
-  readonly id = "collabora-online-extensie";
-  readonly naam = "Collabora Online (extensie, proef)";
-  readonly versie = "Collabora Online";
+  readonly id: string = "collabora-online-extensie";
+  readonly naam: string = "Collabora Online (extensie, proef)";
+  readonly versie: string = "Collabora Online";
+  /** Voor meldingen: de naam van de editor. */
+  protected readonly editorNaam: string = "Collabora";
   private volgnummer = 0;
   private readonly wachtend = new Map<number, { klaar: (w: unknown) => void; fout: (e: Error) => void }>();
   private readonly luisteraars = new Map<string, Set<() => void>>();
@@ -35,7 +37,7 @@ export class CollaboraKitTekstverwerker implements Tekstverwerker {
         const r = b.r;
         if (r?.ok) w.klaar(r.waarde);
         else if (r?.fout === "niet-uitvoerbaar") w.fout(new NietUitvoerbaar(r.melding));
-        else w.fout(new Error(r?.melding ?? "Collabora gaf geen antwoord."));
+        else w.fout(new Error(r?.melding ?? `${this.editorNaam} gaf geen antwoord.`));
       } else if (b?.oa === "gebeurtenis" && b.soort) {
         for (const f of this.luisteraars.get(b.soort) ?? []) f();
       }
@@ -65,7 +67,7 @@ export class CollaboraKitTekstverwerker implements Tekstverwerker {
     return new Promise<T>((klaar, fout) => {
       const tijd = setTimeout(() => {
         this.wachtend.delete(id);
-        fout(new Error("Collabora antwoordt niet. Sluit het paneel van de assistent en open het opnieuw."));
+        fout(new Error(`${this.editorNaam} antwoordt niet. Sluit het paneel van de assistent en open het opnieuw.`));
       }, 60_000);
       this.wachtend.set(id, {
         klaar: (w) => {

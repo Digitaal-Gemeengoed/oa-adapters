@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <title>Office Assistent</title>
+  <!--
+    Houd dit bestand klein en verander het zo min mogelijk: de service worker
+    van de editor bewaart alles onder /<serverversie>/sdkjs-plugins/ tot de
+    Document Server zelf een nieuwe versie krijgt. Daarom laadt het alleen
+    laden.js, van het adres zonder versie (dat de worker niet bewaart), met
+    een stempel per minuut; laden.js laadt de rest met ?v=<versie>.
+  -->
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; font-size: 13px; }
+    #melding { padding: 10px 12px; background: #fff7d6; border-bottom: 1px solid #e6d58a; }
+    #paneel { border: 0; width: 100%; height: 100%; display: block; }
+  </style>
+  <script>
+    (function () {
+      var basis = location.pathname
+        .replace(/\/\d+\.\d+\.\d+[.-]\w+\/(?=sdkjs-plugins\/)/, "/")
+        .replace(/[^\/]*$/, "");
+      window.OA_BASIS = basis;
+      document.write('<script src="' + basis + "laden.js?t=" + Math.floor(Date.now() / 60000) + '"><\/script>');
+    })();
+  </script>
+</head>
+<body>
+  <div id="melding" role="status">De Office Assistent wordt geladen…</div>
+  <iframe id="paneel" title="Office Assistent" hidden></iframe>
+</body>
+</html>
