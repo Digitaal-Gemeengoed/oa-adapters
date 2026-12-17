@@ -13,7 +13,9 @@
  */
 (function () {
   "use strict";
-  var TOEGESTAAN = ["status", "blokken", "opdracht", "toon", "eigenschap", "schrijf-eigenschap", "eigenschappen", "standaardeigenschap", "tekst-vervangen", "selectie"];
+  var TOEGESTAAN = ["status", "blokken", "opdracht", "toon", "eigenschap", "schrijf-eigenschap", "eigenschappen", "standaardeigenschap", "tekst-vervangen", "selectie", "rtc"];
+  // Samen bewerken (kit-rtc.js): alleen deze opdrachten van oaRtc.
+  var RTC = ["ankers-leggen", "blokken", "schrijf-blok", "voeg-in", "verwijder", "vergrendel", "ontgrendel", "grendels", "cursor", "ga-naar", "ruim-op"];
   var melding = document.getElementById("melding");
   var paneel = document.getElementById("paneel");
   var paneelHerkomst = null;
@@ -44,7 +46,14 @@
   function voerUit(opdracht, a) {
     if (typeof cool === "undefined" || typeof cool.callRemote !== "function")
       return Promise.resolve({ ok: false, fout: "intern", melding: "cool.js ontbreekt: staan de extensies van Collabora aan (experimental_features)?" });
-    return Promise.resolve(cool.callRemote(oaKit, opdracht, a === undefined ? null : a)).then(
+    var functie = oaKit;
+    if (opdracht === "rtc") {
+      if (!a || RTC.indexOf(a.opdracht) < 0) return Promise.resolve({ ok: false, fout: "niet-uitvoerbaar", melding: "Onbekende vraag." });
+      functie = oaRtc;
+      opdracht = a.opdracht;
+      a = a.a;
+    }
+    return Promise.resolve(cool.callRemote(functie, opdracht, a === undefined ? null : a)).then(
       function (r) { return r && typeof r === "object" && "ok" in r ? r : { ok: true, waarde: r }; },
       function (e) { return { ok: false, fout: "intern", melding: String((e && e.message) || e) }; }
     );

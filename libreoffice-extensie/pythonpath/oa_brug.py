@@ -28,6 +28,7 @@ import oa_bladen as ob
 import oa_document as od
 import oa_tekst as ot
 import oa_pii as op
+import oa_rtc as rtc
 
 
 def _versie():
@@ -123,6 +124,8 @@ class Brug:
         self.klikken = None
         # Originele waarden tijdelijk in de tekst (oa_pii.Inzage); dan kan bijna niets anders.
         self.inzage = op.Inzage(ctx, document)
+        # Samen bewerken (oa_rtc): de wijzigingsteller, pas als het paneel erom vraagt.
+        self.rtc_teller = None
         try:
             self.klikken = op.Klikken(document)
         except Exception:
@@ -292,6 +295,9 @@ class Brug:
             if methode == "POST" and pad == "/pii/toon":
                 h(lambda: (op.toon if w else op.toon_bladen)(doc, lichaam["plek"]))
                 return {}
+        # Samen bewerken (RTC 0.1, Writer): ankers, blokken, grendels en cursor; zie oa_rtc.
+        if pad.startswith("/rtc/"):
+            return self.rtc(methode, pad, lichaam, h)
         if methode == "GET" and pad == "/eigenschappen":
             return h(lambda: od.lees_eigenschappen(doc))
         if methode == "PUT" and pad == "/standaardeigenschap":
@@ -307,6 +313,40 @@ class Brug:
                 return {}
         raise _Onbekend()
 
+    def rtc(self, methode, pad, lichaam, h):
+        doc = self.document
+        if self.rtc_teller is None:
+            if h(lambda: ob.soort_van(doc)) != "tekst":
+                raise NietUitvoerbaar("Samen bewerken kan in deze versie alleen in Writer.")
+            self.rtc_teller = h(lambda: rtc.Teller(doc))
+        try:
+            if methode == "GET" and pad == "/rtc/stand":
+                # Elke tik: de teller en meteen de cursor, in één keer.
+                return {"n": self.rtc_teller.n, "cursor": h(lambda: rtc.cursor(doc))}
+            if methode == "POST" and pad == "/rtc/ankers":
+                return {"blokken": h(lambda: rtc.ankers_leggen(doc))}
+            if methode == "GET" and pad == "/rtc/blokken":
+                return {"blokken": h(lambda: rtc.blokken(doc))}
+            if methode == "POST" and pad == "/rtc/schrijf":
+                return h(lambda: rtc.schrijf_blok(doc, lichaam["blok"]))
+            if methode == "POST" and pad == "/rtc/voeg-in":
+                return h(lambda: rtc.voeg_in(doc, lichaam.get("na"), lichaam["blok"]))
+            if methode == "POST" and pad == "/rtc/verwijder":
+                return h(lambda: rtc.verwijder(doc, lichaam["id"]))
+            if methode == "GET" and pad == "/rtc/cursor":
+                return {"cursor": h(lambda: rtc.cursor(doc))}
+            if methode == "POST" and pad == "/rtc/vergrendel":
+                return h(lambda: rtc.vergrendel(doc, lichaam["id"], lichaam.get("door")))
+            if methode == "POST" and pad == "/rtc/ontgrendel":
+                return h(lambda: rtc.ontgrendel(doc, lichaam["id"]))
+            if methode == "GET" and pad == "/rtc/grendels":
+                return {"grendels": h(lambda: rtc.grendels(doc))}
+            if methode == "POST" and pad == "/rtc/ga-naar":
+                return h(lambda: rtc.ga_naar(doc, lichaam["id"], lichaam.get("kolom", 0)))
+        except rtc.NietGevonden as e:
+            raise NietUitvoerbaar(str(e))
+        raise _Onbekend()
+
     def paneeladres(self):
         return "%s/libreoffice#brug=%d&sleutel=%s" % (self.herkomst, self.poort, self.sleutel)
 
@@ -316,6 +356,13 @@ class Brug:
         if self.inzage.actief:
             try:
                 self.inzage.verberg()
+            except Exception:
+                traceback.print_exc()
+        # Samen bewerken: geen grendels in het bestand achterlaten.
+        if self.rtc_teller is not None:
+            try:
+                rtc.ruim_op(self.document)
+                self.rtc_teller.los()
             except Exception:
                 traceback.print_exc()
         self.server.shutdown()

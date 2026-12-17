@@ -3,6 +3,8 @@ import "@digitaalgemeengoed/oa-paneel/style.css";
 import { StructuurAdapter } from "../src/structuur-adapter";
 import { CollaboraKitTekstverwerker, extensieHerkomst } from "../src/collabora/kit-tekstverwerker";
 import { statusbalk, toonProbleem, zorgVoorInlog } from "../src/host/statusbalk";
+import { CollaboraSamenwerk } from "../src/collabora/samenwerken";
+import { Samenwerken } from "../src/samenwerken";
 import "../libreoffice/libreoffice.css";
 
 /**
@@ -33,7 +35,9 @@ async function start() {
     toonProbleem(plek, `De assistent kan het document niet lezen: ${(e as Error).message}`);
     return;
   }
-  plaatsPaneel(plek, new StructuurAdapter(tv, meld), { knoppen: "boven" });
+  // Samen bewerken (RTC 0.1), via pakket/kit-rtc.js; Collabora toont zijn eigen deelnemers ook.
+  const samenwerken = new Samenwerken(new CollaboraSamenwerk(tv));
+  plaatsPaneel(plek, new StructuurAdapter(tv, meld), { knoppen: "boven", samenwerken });
 }
 
 start();

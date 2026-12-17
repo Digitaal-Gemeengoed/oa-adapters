@@ -20,6 +20,11 @@ export class LibreOfficeTekstverwerker implements Tekstverwerker {
     private readonly sleutel: string,
   ) {}
 
+  /** Voor samen bewerken (LibreOfficeSamenwerk): dezelfde brug, paden onder /rtc/. */
+  rtc<T>(methode: "GET" | "POST", pad: string, lichaam?: unknown): Promise<T> {
+    return this.vraag<T>(methode, `/rtc/${pad}`, lichaam);
+  }
+
   private async vraag<T>(methode: string, pad: string, lichaam?: unknown): Promise<T> {
     const kanaal = webkitKanaal();
     if (kanaal) return viaKanaal<T>(kanaal, this.sleutel, methode, pad, lichaam);

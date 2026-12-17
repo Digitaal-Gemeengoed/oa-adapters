@@ -3,6 +3,8 @@ import "@digitaalgemeengoed/oa-paneel/style.css";
 import { StructuurAdapter } from "../src/structuur-adapter";
 import { LibreOfficeTekstverwerker } from "../src/libreoffice/tekstverwerker";
 import { LibreOfficeBladenAdapter } from "../src/libreoffice/bladen";
+import { LibreOfficeSamenwerk } from "../src/libreoffice/samenwerken";
+import { Samenwerken } from "../src/samenwerken";
 import { koppelSessie, statusbalk, toonProbleem, zorgVoorInlog } from "../src/host/statusbalk";
 import "./libreoffice.css";
 
@@ -97,7 +99,9 @@ async function start() {
   // In de zijbalk van LibreOffice staan rechts al de tabbladen van de zijbalk zelf: de knoppen van de modules dan bovenaan.
   // Een knop in de werkbalk Assistent van LibreOffice die al was ingedrukt voordat het paneel er stond.
   const wacht = (window as { __oaWacht?: Opdracht }).__oaWacht;
-  plaatsPaneel(document.getElementById("paneel")!, adapter, { knoppen: brug.ingebed ? "boven" : "rechts", module: wacht });
+  // Samen bewerken (RTC 0.1): Writer met extensie 0.20.0 of nieuwer.
+  const samenwerken = soort === "tekst" && nieuwerOfGelijk(extensieVersie, "0.20.0") ? new Samenwerken(new LibreOfficeSamenwerk(tv)) : undefined;
+  plaatsPaneel(document.getElementById("paneel")!, adapter, { knoppen: brug.ingebed ? "boven" : "rechts", module: wacht, samenwerken });
 }
 
 /** De sessie voor het zijpaneel naar LibreOffice op deze computer. */

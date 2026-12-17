@@ -55,6 +55,11 @@ export class CollaboraKitTekstverwerker implements Tekstverwerker {
     return () => s.delete(f);
   }
 
+  /** Samen bewerken (CollaboraSamenwerk): een opdracht van oaRtc (pakket/kit-rtc.js). */
+  rtc<T>(opdracht: string, a?: unknown): Promise<T> {
+    return this.vraag<T>("rtc", { opdracht, a: a ?? null });
+  }
+
   private vraag<T>(opdracht: string, a?: unknown): Promise<T> {
     const id = ++this.volgnummer;
     return new Promise<T>((klaar, fout) => {

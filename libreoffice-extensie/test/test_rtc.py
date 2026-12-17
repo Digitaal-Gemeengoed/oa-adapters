@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+"""Test oa_rtc (samen bewerken) tegen een echte LibreOffice (headless).
+
+    soffice --headless --invisible --accept="socket,host=127.0.0.1,port=2002;urp;" &
+    python3 test/test_rtc.py
+"""
+import os, sys, time, tempfile, unittest
+import uno
+from com.sun.star.beans import PropertyValue
+from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pythonpath"))
+import oa_rtc as rtc
+from test_document import verbind, p
+
+
+def nieuw(ctx, alineas):
+    desktop = ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+    doc = desktop.loadComponentFromURL("private:factory/swriter", "_blank", 0, (p("Hidden", True),))
+    t = doc.getText()
+    c = t.createTextCursor()
+    for i, (tekst, stijl) in enumerate(alineas):
+        if i:
+            t.insertControlCharacter(c, PARAGRAPH_BREAK, False)
+        c.ParaStyleName = stijl
+        t.insertString(c, tekst, False)
+    return doc
+
+
+class TestRtc(unittest.TestCase):
+    """Ook gebruikt voor kit-rtc.js (Collabora): zie collabora-extensie/test/test_kit_rtc.py."""
+
+    R = rtc
+
+    def teksten(self, doc):
+        return [b["tekst"] for b in self.R.blokken(doc)]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ctx = verbind()
+
+    def setUp(self):
+        self.doc = nieuw(self.ctx, [("Nota", "Heading 1"), ("Aanleiding", "Standard"), ("Voorstel", "Standard")])
+
+    def tearDown(self):
+        self.doc.close(True)
+
+    def test_ankers_en_soort(self):
+        b = self.R.ankers_leggen(self.doc)
+        self.assertEqual([x["tekst"] for x in b], ["Nota", "Aanleiding", "Voorstel"])
+        self.assertTrue(all(x["id"] for x in b))
+        self.assertEqual((b[0]["soort"], b[0]["niveau"]), ("kop", 1))
+        self.assertEqual(b[1]["soort"], "alinea")
+        # Opnieuw: dezelfde ankers.
+        self.assertEqual([x["id"] for x in self.R.ankers_leggen(self.doc)], [x["id"] for x in b])
+
+    def test_schrijven_in_een_vergrendelde_alinea(self):
+        b = self.R.ankers_leggen(self.doc)
+        self.R.vergrendel(self.doc, b[1]["id"], "Ans")
+        self.R.schrijf_blok(self.doc, dict(b[1], tekst="Aanleiding: de raad vroeg erom"))
+        self.assertEqual(self.teksten(self.doc)[1], "Aanleiding: de raad vroeg erom")
+        self.assertEqual(self.R.grendels(self.doc), [b[1]["id"]])
+        self.assertTrue(self.doc.getTextSections().getByName(self.R.GRENDEL + b[1]["id"]).IsProtected)
+        self.R.ontgrendel(self.doc, b[1]["id"])
+        self.assertEqual(self.R.grendels(self.doc), [])
+        self.assertEqual(self.teksten(self.doc), ["Nota", "Aanleiding: de raad vroeg erom", "Voorstel"])
+
+    def test_leeg_schrijven_en_terug(self):
+        b = self.R.ankers_leggen(self.doc)
+        self.R.schrijf_blok(self.doc, dict(b[1], tekst=""))
+        self.R.schrijf_blok(self.doc, dict(b[1], tekst="weer tekst"))
+        n = self.R.blokken(self.doc)
+        self.assertEqual([x["id"] for x in n], [x["id"] for x in b])
+        self.assertEqual(n[1]["tekst"], "weer tekst")
+
+    def test_stijl_uit_een_andere_editor(self):
+        b = self.R.ankers_leggen(self.doc)
+        # Word noemt het "Kop 2"; die stijl is er hier niet: dan Heading 2.
+        self.R.schrijf_blok(self.doc, dict(b[2], soort="kop", niveau=2, stijl="Kop 2"))
+        n = self.R.blokken(self.doc)[2]
+        self.assertEqual((n["soort"], n["niveau"], n["stijl"]), ("kop", 2, "Heading 2"))
+        self.R.schrijf_blok(self.doc, dict(n, soort="alinea", niveau=0, stijl="Normal"))
+        self.assertEqual(self.R.blokken(self.doc)[2]["soort"], "alinea")
+
+    def test_invoegen_na_en_aan_het_begin(self):
+        b = self.R.ankers_leggen(self.doc)
+        self.R.voeg_in(self.doc, b[1]["id"], {"id": "nieuw001", "soort": "alinea", "niveau": 0, "stijl": "Standard", "tekst": "Tussenin"})
+        self.R.voeg_in(self.doc, None, {"id": "nieuw002", "soort": "kop", "niveau": 1, "stijl": "Heading 1", "tekst": "Bovenaan"})
+        n = self.R.blokken(self.doc)
+        self.assertEqual([x["tekst"] for x in n], ["Bovenaan", "Nota", "Aanleiding", "Tussenin", "Voorstel"])
+        self.assertEqual([x["id"] for x in n], ["nieuw002", b[0]["id"], b[1]["id"], "nieuw001", b[2]["id"]])
+        self.assertEqual(n[0]["soort"], "kop")
+        self.assertEqual(n[3]["soort"], "alinea")
+        # Elk anker omspant precies zijn eigen alinea.
+        for x in n:
+            self.assertEqual(self.R._bladwijzer(self.doc, x["id"]).getAnchor().getString(), x["tekst"])
+
+    def test_verwijderen(self):
+        b = self.R.ankers_leggen(self.doc)
+        self.R.verwijder(self.doc, b[1]["id"])
+        n = self.R.blokken(self.doc)
+        self.assertEqual([x["tekst"] for x in n], ["Nota", "Voorstel"])
+        self.assertEqual(n[0]["soort"], "kop")
+        self.R.verwijder(self.doc, b[0]["id"])
+        n = self.R.blokken(self.doc)
+        self.assertEqual([(x["id"], x["tekst"], x["soort"]) for x in n], [(b[2]["id"], "Voorstel", "alinea")])
+
+    def test_teller_telt_elke_wijziging(self):
+        if not hasattr(self.R, "Teller"):
+            self.skipTest("de teller zit in Collabora in de brug (onModified)")
+        t = self.R.Teller(self.doc)
+        b = self.R.ankers_leggen(self.doc)
+        n0 = t.n
+        self.R.schrijf_blok(self.doc, dict(b[1], tekst="een"))
+        n1 = t.n
+        self.doc.setModified(False)
+        self.R.schrijf_blok(self.doc, dict(b[1], tekst="twee"))
+        n2 = t.n
+        tekst = self.doc.getText()
+        tekst.insertString(tekst.getEnd(), "!", False)
+        n3 = t.n
+        t.los()
+        self.assertTrue(n0 < n1 < n2 < n3, (n0, n1, n2, n3))
+
+    def test_cursor_en_ga_naar(self):
+        b = self.R.ankers_leggen(self.doc)
+        self.R.ga_naar(self.doc, b[2]["id"], 3)
+        self.assertEqual(self.R.cursor(self.doc), {"id": b[2]["id"], "kolom": 3})
+
+    def test_ankers_overleven_opslaan_en_openen(self):
+        b = self.R.ankers_leggen(self.doc)
+        self.R.vergrendel(self.doc, b[1]["id"])
+        self.R.ruim_op(self.doc)
+        for ext, filter_ in (("odt", "writer8"), ("docx", "MS Word 2007 XML")):
+            pad = os.path.join(tempfile.mkdtemp(), "x." + ext)
+            url = uno.systemPathToFileUrl(pad)
+            self.doc.storeToURL(url, (p("FilterName", filter_),))
+            desktop = self.ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", self.ctx)
+            d2 = desktop.loadComponentFromURL(url, "_blank", 0, (p("Hidden", True),))
+            try:
+                self.assertEqual([x["id"] for x in self.R.blokken(d2)], [x["id"] for x in b], ext)
+                self.assertEqual(self.R.grendels(d2), [], ext)
+            finally:
+                d2.close(True)
+
+    def test_snelheid_groot_document(self):
+        doc = nieuw(self.ctx, [("Alinea %d met wat tekst om te lezen" % i, "Standard") for i in range(300)])
+        try:
+            t0 = time.time()
+            self.R.ankers_leggen(doc)
+            t1 = time.time()
+            self.R.blokken(doc)
+            t2 = time.time()
+            print("\n  300 alinea's: ankers %.2f s, lezen %.2f s (via de socket; in de extensie sneller)" % (t1 - t0, t2 - t1))
+        finally:
+            doc.close(True)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

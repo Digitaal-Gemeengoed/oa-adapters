@@ -1,0 +1,256 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { randomUUID } from "node:crypto";
+import * as Y from "yjs";
+import { Samenwerken, Modelbinding, verschil, initialenVan, leesKaartjeLijf, type SamenwerkStand } from "../src/samenwerken/index.js";
+import { GeheugenEditor } from "./samenwerken-geheugen.js";
+
+/**
+ * De samenwerkmodule tegen de echte samenwerkdienst (oa-samenwerken, naast
+ * deze repo; of SW_DIENST=<map met dist>). Zonder de dienst: alleen de
+ * toetsen zonder netwerk.
+ */
+const DIST = process.env.SW_DIENST ?? fileURLToPath(new URL("../../oa-samenwerken/dist/", import.meta.url));
+const MET_DIENST = existsSync(`${DIST}/server.js`);
+const SLEUTEL = "test-sleutel-van-minstens-tweeendertig-tekens";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let dienst: any;
+let poort = 0;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let maakKaartje: (k: any, s: string) => string;
+
+before(async () => {
+  if (!MET_DIENST) return;
+  const { maakDienst } = await import(pathToFileURL(`${DIST}/server.js`).href);
+  const { GeheugenOpslag, Versleuteling } = await import(pathToFileURL(`${DIST}/opslag.js`).href);
+  const { standaard } = await import(pathToFileURL(`${DIST}/instellingen.js`).href);
+  ({ maakKaartje } = await import(pathToFileURL(`${DIST}/kaartje.js`).href));
+  dienst = maakDienst(standaard({ kaartjeSleutel: SLEUTEL, toegangWachtS: 2 }), new GeheugenOpslag(new Versleuteling()));
+  await new Promise<void>((r) => dienst.server.listen(0, "127.0.0.1", r));
+  poort = dienst.server.address().port;
+});
+after(async () => {
+  await dienst?.stop?.();
+  dienst?.server?.close();
+});
+
+const wacht = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function totDat(f: () => boolean | Promise<boolean>, ms = 4000, wat = "voorwaarde") {
+  const eind = Date.now() + ms;
+  while (Date.now() < eind) {
+    if (await f()) return;
+    await wacht(20);
+  }
+  throw new Error(`${wat} niet bereikt binnen ${ms} ms`);
+}
+
+function deelnemer(editor: GeheugenEditor, object: string, wie: { s: string; n: string; r?: "schrijven" | "lezen" }) {
+  const sw = new Samenwerken(editor, { tik: 40, basis: `http://127.0.0.1:${poort}/` });
+  let stand!: SamenwerkStand;
+  sw.abonneer((s) => (stand = s));
+  sw.koppel({
+    object,
+    kaartje: async (modus) => ({
+      kaartje: maakKaartje({ o: object, g: "haarlem", s: wie.s, n: wie.n, r: wie.r ?? "schrijven", e: Math.floor(Date.now() / 1000) + 60, ...(modus === "exclusief" ? { m: "exclusief" } : {}) }, SLEUTEL),
+      adres: "/",
+    }),
+  });
+  return { sw, editor, get stand() {
+    return stand;
+  } };
+}
+
+const gelijk = (a: GeheugenEditor, b: GeheugenEditor) => JSON.stringify(a.teksten()) === JSON.stringify(b.teksten());
+
+// --- zonder netwerk ---------------------------------------------------------------
+
+test("verschil: kleinste aaneengesloten wijziging", () => {
+  assert.deepEqual(verschil("hallo wereld", "hallo mooie wereld"), { pos: 6, weg: 0, erbij: "mooie " });
+  assert.deepEqual(verschil("abc", "abc"), { pos: 3, weg: 0, erbij: "" });
+  assert.deepEqual(verschil("aaa", "aa"), { pos: 2, weg: 1, erbij: "" });
+  assert.deepEqual(verschil("", "x"), { pos: 0, weg: 0, erbij: "x" });
+});
+
+test("initialen en het kaartje lezen", () => {
+  assert.equal(initialenVan("Ans de Vries"), "AV");
+  assert.equal(initialenVan("Bram"), "B");
+  const lijf = Buffer.from(JSON.stringify({ o: "x", g: "haarlem", s: "ans", n: "Ans é", r: "schrijven" })).toString("base64url");
+  assert.equal(leesKaartjeLijf(`${lijf}.sig`)?.n, "Ans é");
+});
+
+test("modelbinding: twee documenten via een gedeeld model, ook met invoegen en wissen", async () => {
+  const da = new Y.Doc();
+  const db = new Y.Doc();
+  da.on("update", (u: Uint8Array, h: unknown) => h !== "b" && Y.applyUpdate(db, u, "a"));
+  db.on("update", (u: Uint8Array, h: unknown) => h !== "a" && Y.applyUpdate(da, u, "b"));
+  const a = new GeheugenEditor("a", ["Titel", "Eerste alinea", "Tweede alinea"]);
+  const b = new GeheugenEditor("b", ["iets anders"]);
+  const ba = new Modelbinding(da, a);
+  const bb = new Modelbinding(db, b);
+  await ba.vul();
+  await bb.sluitAan();
+  assert.deepEqual(b.teksten(), a.teksten());
+
+  a.typ(1, " met meer");
+  b.typ(2, " en nog wat");
+  await ba.vanDocument();
+  await bb.vanDocument();
+  await ba.naarDocument(new Set());
+  await bb.naarDocument(new Set());
+  assert.deepEqual(a.teksten(), ["Titel", "Eerste alinea met meer", "Tweede alinea en nog wat"]);
+  assert.deepEqual(b.teksten(), a.teksten());
+
+  a.enter(0, "Nieuw na de titel");
+  b.wis(2);
+  await ba.vanDocument();
+  await bb.vanDocument();
+  await ba.naarDocument(new Set());
+  await bb.naarDocument(new Set());
+  assert.deepEqual(a.teksten(), ["Titel", "Nieuw na de titel", "Eerste alinea met meer"]);
+  assert.deepEqual(b.teksten(), a.teksten());
+  assert.deepEqual(await ba.afwijkingen(), []);
+});
+
+test("modelbinding: een blok met de eigen cursor wacht, en voegt daarna samen", async () => {
+  const da = new Y.Doc();
+  const db = new Y.Doc();
+  da.on("update", (u: Uint8Array, h: unknown) => h !== "b" && Y.applyUpdate(db, u, "a"));
+  db.on("update", (u: Uint8Array, h: unknown) => h !== "a" && Y.applyUpdate(da, u, "b"));
+  const a = new GeheugenEditor("a", ["een twee"]);
+  const b = new GeheugenEditor("b", []);
+  const ba = new Modelbinding(da, a);
+  const bb = new Modelbinding(db, b);
+  await ba.vul();
+  await bb.sluitAan();
+  const id = a.alineas[0]!.anker!;
+  a.typ(0, "nul ", 0);
+  b.typ(0, " drie");
+  await ba.vanDocument();
+  await bb.vanDocument();
+  const w = await bb.naarDocument(new Set([id]));
+  assert.deepEqual(w.wachtend, [id]);
+  assert.equal(b.teksten()[0], "een twee drie");
+  await bb.naarDocument(new Set());
+  await ba.naarDocument(new Set());
+  assert.equal(b.teksten()[0], "nul een twee drie");
+  assert.equal(a.teksten()[0], "nul een twee drie");
+});
+
+// --- tegen de dienst -------------------------------------------------------------
+
+test("twee deelnemers: aansluiten, schrijven, invoegen en wissen komen bij de ander", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  const object = randomUUID();
+  const ans = deelnemer(new GeheugenEditor("libreoffice", ["Nota", "Aanleiding", "Voorstel"]), object, { s: "ans", n: "Ans de Vries" });
+  await ans.sw.doeMee();
+  await totDat(() => ans.stand.fase === "verbonden", 4000, "Ans verbonden");
+  assert.equal(ans.stand.ikBenGastheer, true);
+
+  const bram = deelnemer(new GeheugenEditor("collabora", ["oude versie"]), object, { s: "bram", n: "Bram Jansen" });
+  await bram.sw.doeMee();
+  await totDat(() => bram.stand.fase === "verbonden" && gelijk(ans.editor, bram.editor), 4000, "Bram gelijk aan Ans");
+
+  ans.editor.typ(1, ": de raad vroeg erom");
+  bram.editor.typ(2, " — akkoord");
+  await totDat(() => gelijk(ans.editor, bram.editor) && ans.editor.teksten()[2]!.endsWith("akkoord") && bram.editor.teksten()[1]!.endsWith("erom"), 4000, "beide wijzigingen bij beide");
+
+  bram.editor.enter(2, "Besluit");
+  ans.editor.wis(0);
+  await totDat(() => gelijk(ans.editor, bram.editor) && ans.editor.teksten().length === 3, 4000, "invoegen en wissen");
+  assert.deepEqual(ans.editor.teksten(), ["Aanleiding: de raad vroeg erom", "Voorstel — akkoord", "Besluit"]);
+
+  // Aanwezigheid: beiden zien elkaar, met initialen en editor.
+  await totDat(() => ans.stand.deelnemers.length === 2 && bram.stand.deelnemers.length === 2, 3000, "aanwezigheid");
+  const bramBijAns = ans.stand.deelnemers.find((d) => !d.zelf)!;
+  assert.equal(bramBijAns.initialen, "BJ");
+  assert.equal(bramBijAns.editor, "collabora");
+
+  await bram.sw.verlaat();
+  await ans.sw.verlaat();
+});
+
+test("grendel: de alinea met de cursor van Ans is bij Bram vergrendeld, en weer vrij als Ans weggaat", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  const object = randomUUID();
+  const ans = deelnemer(new GeheugenEditor("libreoffice", ["Een", "Twee"]), object, { s: "ans", n: "Ans" });
+  await ans.sw.doeMee();
+  await totDat(() => ans.stand.fase === "verbonden");
+  const bram = deelnemer(new GeheugenEditor("collabora", []), object, { s: "bram", n: "Bram" });
+  await bram.sw.doeMee();
+  await totDat(() => bram.stand.fase === "verbonden" && gelijk(ans.editor, bram.editor));
+
+  ans.editor.typ(1, " en drie");
+  const id = ans.editor.alineas[1]!.anker!;
+  await totDat(() => bram.editor.vergrendeld.has(id), 3000, "grendel bij Bram");
+  assert.throws(() => bram.editor.typ(1, "x"), /vergrendeld/);
+  assert.equal(bram.stand.grendels[0]?.door, "Ans");
+  // Wat Ans in die alinea typt, komt bij Bram binnen, ook al is de alinea daar vergrendeld.
+  await totDat(() => bram.editor.teksten()[1] === "Twee en drie", 3000, "tekst van Ans bij Bram");
+
+  await ans.sw.verlaat();
+  await totDat(() => !bram.editor.vergrendeld.has(id), 3000, "grendel weg");
+  await bram.sw.verlaat();
+});
+
+test("alleen lezen: wijzigingen van een lezer gaan niet naar de anderen", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  const object = randomUUID();
+  const ans = deelnemer(new GeheugenEditor("libreoffice", ["Een"]), object, { s: "ans", n: "Ans" });
+  await ans.sw.doeMee();
+  await totDat(() => ans.stand.fase === "verbonden");
+  const lezer = deelnemer(new GeheugenEditor("collabora", []), object, { s: "cor", n: "Cor", r: "lezen" });
+  await lezer.sw.doeMee();
+  await totDat(() => lezer.stand.fase === "verbonden" && gelijk(ans.editor, lezer.editor));
+  assert.equal(lezer.stand.rol, "lezen");
+  lezer.editor.typ(0, " (lezer)");
+  ans.editor.typ(0, " twee");
+  await totDat(() => lezer.editor.teksten()[0] !== "Een (lezer)" || ans.editor.teksten()[0] === "Een twee", 2000);
+  await wacht(300);
+  assert.equal(ans.editor.teksten()[0], "Een twee");
+  await lezer.sw.verlaat();
+  await ans.sw.verlaat();
+});
+
+test("exclusief: Bram vraagt toegang, Ans laat toe, Bram schrijft mee", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  const object = randomUUID();
+  const ans = deelnemer(new GeheugenEditor("libreoffice", ["Vertrouwelijk stuk"]), object, { s: "ans", n: "Ans" });
+  await ans.sw.doeMee("exclusief");
+  await totDat(() => ans.stand.fase === "verbonden" && ans.stand.modus === "exclusief");
+  const bram = deelnemer(new GeheugenEditor("collabora", []), object, { s: "bram", n: "Bram" });
+  await bram.sw.doeMee();
+  await totDat(() => bram.stand.fase === "verbonden" && gelijk(ans.editor, bram.editor));
+  assert.equal(bram.stand.rol, "lezen");
+
+  bram.sw.vraagToegang();
+  await totDat(() => ans.stand.vragen.length === 1, 3000, "vraag bij Ans");
+  assert.equal(ans.stand.vragen[0]!.naam, "Bram");
+  ans.sw.beantwoord(ans.stand.vragen[0]!.vraagId, "toelaten");
+  await totDat(() => bram.stand.rol === "schrijven" && !bram.stand.wachtOpToegang, 3000, "Bram toegelaten");
+  assert.ok(bram.stand.banners.some((b) => b.soort === "toegang"));
+
+  bram.editor.typ(0, ", ook door Bram");
+  await totDat(() => ans.editor.teksten()[0] === "Vertrouwelijk stuk, ook door Bram", 3000, "Brams tekst bij Ans");
+  await bram.sw.verlaat();
+  await ans.sw.verlaat();
+});
+
+test("verbinding weg en terug: wat intussen is getypt, gaat niet verloren", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  const object = randomUUID();
+  const ans = deelnemer(new GeheugenEditor("libreoffice", ["Een", "Twee"]), object, { s: "ans", n: "Ans" });
+  await ans.sw.doeMee();
+  await totDat(() => ans.stand.fase === "verbonden");
+  const bram = deelnemer(new GeheugenEditor("collabora", []), object, { s: "bram", n: "Bram" });
+  await bram.sw.doeMee();
+  await totDat(() => bram.stand.fase === "verbonden" && gelijk(ans.editor, bram.editor));
+
+  // De verbinding van Bram valt weg (de dienst sluit hem); Bram typt door.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (bram.sw as any).ws.close();
+  await totDat(() => bram.stand.fase === "opnieuw", 2000, "Bram opnieuw");
+  bram.editor.typ(1, " (offline)");
+  ans.editor.typ(0, " (online)");
+  await totDat(() => bram.stand.fase === "verbonden", 4000, "Bram terug");
+  await totDat(() => gelijk(ans.editor, bram.editor) && ans.editor.teksten()[1] === "Twee (offline)" && bram.editor.teksten()[0] === "Een (online)", 4000, "samengevoegd");
+  await bram.sw.verlaat();
+  await ans.sw.verlaat();
+});

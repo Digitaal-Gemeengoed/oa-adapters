@@ -1,5 +1,17 @@
 # Wijzigingen
 
+## 0.41.0 — 2026-12-17
+
+- Samen bewerken (RTC 0.1, W3 met de adapters voor LibreOffice en Collabora). Zie `claude/OA-ontwerp-samen-bewerken.md`.
+  - `src/samenwerken/`: de samenwerkmodule. `Samenwerken` verbindt met de samenwerkdienst (oa-samenwerken; meldingen via SSE, de kamer via WebSocket met het protocol van Yjs en de eigen berichten 100–112), houdt het lokale model bij, zet de aanwezigheid en de zachte grendels, en geeft het paneel de toestand (`SamenwerkStand`). `Modelbinding` houdt model en document gelijk met een drieweg-vergelijking (basis, document, model): eigen wijzigingen gaan als bewerking naar `Y.Text`, die van anderen schrijft de adapter in het document; een blok met de eigen cursor wacht. Lezers sturen niets; na een geweigerde wijziging laadt het model opnieuw; na een onderbreking voegt Yjs samen wat intussen aan beide kanten gebeurde.
+  - `SamenwerkAdapter`: ankers, blokken, wijzigingsteller, schrijven, invoegen, verwijderen, cursor, grendels, *Ga naar*.
+  - LibreOffice (extensie 0.20.0): `oa_rtc.py` en de routes `/rtc/…` van de brug; `LibreOfficeSamenwerk`. Een wijzigingsteller (XModifyListener) zorgt dat het paneel het document alleen leest als het veranderde; stand en cursor komen in één vraag per tik. Grendels gaan weg als het paneel sluit.
+  - Collabora (extensie 0.2.0): `pakket/kit-rtc.js` (dezelfde werking als `oa_rtc.py`, en dezelfde toetsen: `test/test_kit_rtc.py` draait `test_rtc.py` op de kit), `brug.js` geeft alleen de vaste opdrachten van `oaRtc` door; `CollaboraSamenwerk`.
+  - Beide: schrijven in een vergrendelde alinea (de tekst van de ander) zet de beveiliging even uit; stijlen die de editor niet kent, worden de eigen stijl voor die soort (Word *Kop 2* → *Heading 2*).
+  - Aangesloten in `libreoffice/main.ts` (Writer, extensie 0.20.0 of nieuwer) en `collabora-extensie/main.ts`; nog niet in Word.
+  - Toetsen: `test/samenwerken.test.ts` (binding zonder netwerk, en twee of drie deelnemers tegen de echte samenwerkdienst: aansluiten, schrijven, invoegen en wissen, grendel, alleen lezen, exclusief met toegang vragen, verbinding weg en terug), `libreoffice-extensie/test/test_rtc.py` en de brug in `test_brug.py`.
+- Afhankelijkheden: `yjs`, `y-protocols`, `lib0`; oa-paneel 0.29.0.
+
 ## 0.40.1 — 2026-12-17
 
 - Spike W1 samen bewerken (RTC 0.1), in `spikes/rtc/`; los van het paneel en de Collabora-extensie.

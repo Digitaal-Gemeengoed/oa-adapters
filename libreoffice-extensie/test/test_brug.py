@@ -81,5 +81,47 @@ class Test(unittest.TestCase):
         self.assertEqual((s, b["formaat"], b["codering"]), (200, "odt", "base64"))
 
 
+class TestRtcBrug(unittest.TestCase):
+    """Samen bewerken via de brug (/rtc/...), met een eigen document."""
+
+    @classmethod
+    def setUpClass(cls):
+        from test_rtc import nieuw
+        cls.ctx = verbind()
+        cls.doc = nieuw(cls.ctx, [("Nota", "Heading 1"), ("Aanleiding", "Standard")])
+        cls.brug = assistent.Brug(cls.ctx, cls.doc, HERKOMST)
+        cls.basis = "http://127.0.0.1:%d" % cls.brug.poort
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.brug.stop()
+        cls.doc.close(True)
+
+    vraag = Test.vraag
+
+    def test_samen_bewerken(self):
+        s, _, j = self.vraag("POST", "/rtc/ankers", {})
+        self.assertEqual(s, 200, j)
+        ids = [b["id"] for b in j["blokken"]]
+        self.assertEqual(len(ids), 2)
+        n0 = self.vraag("GET", "/rtc/stand")[2]["n"]
+        self.assertEqual(self.vraag("POST", "/rtc/schrijf", {"blok": {"id": ids[1], "soort": "alinea", "niveau": 0, "stijl": "", "tekst": "Nieuw"}})[0], 200)
+        self.assertEqual(self.vraag("POST", "/rtc/voeg-in", {"na": ids[1], "blok": {"id": "abc12345", "soort": "alinea", "niveau": 0, "stijl": "", "tekst": "Erbij"}})[0], 200)
+        self.assertGreater(self.vraag("GET", "/rtc/stand")[2]["n"], n0)
+        self.assertEqual(self.vraag("POST", "/rtc/vergrendel", {"id": ids[0], "door": "Ans"})[0], 200)
+        self.assertEqual(self.vraag("GET", "/rtc/grendels")[2]["grendels"], [ids[0]])
+        self.assertEqual(self.vraag("POST", "/rtc/ga-naar", {"id": ids[1]})[0], 200)
+        self.assertEqual(self.vraag("GET", "/rtc/stand")[2]["cursor"]["id"], ids[1])
+        blokken = self.vraag("GET", "/rtc/blokken")[2]["blokken"]
+        self.assertEqual([b["tekst"] for b in blokken], ["Nota", "Nieuw", "Erbij"])
+        self.assertEqual(self.vraag("POST", "/rtc/verwijder", {"id": "abc12345"})[0], 200)
+        s, _, j = self.vraag("POST", "/rtc/schrijf", {"blok": {"id": "bestaatniet", "soort": "alinea", "niveau": 0, "stijl": "", "tekst": "x"}})
+        self.assertEqual((s, j["fout"]), (422, "niet-uitvoerbaar"))
+        # Paneel dicht: geen grendels in het bestand.
+        self.brug.stop()
+        self.assertEqual(self.brug.hoofd.voer_uit(lambda: __import__("oa_rtc").grendels(self.doc)), [])
+        type(self).brug = assistent.Brug(self.ctx, self.doc, HERKOMST)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

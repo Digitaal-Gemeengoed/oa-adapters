@@ -1,0 +1,259 @@
+import * as Y from "yjs";
+import type { RtcBlok, SamenwerkAdapter, VastBlok } from "./adapter.js";
+
+/**
+ * De modelbinding: houdt het gedeelde model (Y.Doc) en het document in de
+ * editor gelijk. Zie het ontwerp, "Werking per stap", stap 3 tot en met 6.
+ *
+ * Het model:
+ *
+ *   blokken: Y.Array<Y.Map>  in documentvolgorde
+ *     id, soort, niveau, stijl: waarden
+ *     tekst: Y.Text
+ *
+ * De binding onthoudt de *basis*: hoe het document eruitzag na de laatste
+ * keer dat het met het model gelijk was. Zo is het een drieweg-vergelijking:
+ *
+ * - wat in de editor anders is dan de basis, heeft de gebruiker gedaan; dat
+ *   gaat als bewerking naar het model (Y.Text voegt het samen met wat
+ *   anderen tegelijk deden);
+ * - wat in het model anders is dan de basis, deden anderen; dat schrijft de
+ *   adapter in het document.
+ *
+ * Een blok waar de eigen cursor staat, schrijft de binding niet; dat wacht
+ * tot de cursor weg is (de grendel van de anderen maakt het zeldzaam).
+ */
+export const BLOKKEN = "blokken";
+
+type Basis = Map<string, VastBlok>;
+
+export interface Wijziging {
+  /** Blokken die naar het model gingen (lokale wijziging). */
+  naarModel: number;
+  /** Blokken die in het document zijn geschreven, ingevoegd of verwijderd. */
+  naarDocument: number;
+  /** Blokken die wachten omdat de eigen cursor erin staat. */
+  wachtend: string[];
+}
+
+export class Modelbinding {
+  private basis: Basis = new Map();
+  private volgorde: string[] = [];
+  private laatsteStand = Number.NaN;
+
+  constructor(
+    private readonly doc: Y.Doc,
+    private readonly adapter: SamenwerkAdapter,
+    /** Herkomst van eigen transacties, om ze van die van anderen te onderscheiden. */
+    readonly herkomst: object = {},
+  ) {}
+
+  get model(): Y.Array<Y.Map<unknown>> {
+    return this.doc.getArray<Y.Map<unknown>>(BLOKKEN);
+  }
+
+  /** Het model als lijst (alleen blokken met een anker). */
+  modelBlokken(): VastBlok[] {
+    const uit: VastBlok[] = [];
+    for (const m of this.model.toArray()) {
+      const id = m.get("id");
+      if (typeof id !== "string") continue;
+      const t = m.get("tekst");
+      uit.push({
+        id,
+        soort: (m.get("soort") as VastBlok["soort"]) ?? "alinea",
+        niveau: Number(m.get("niveau") ?? 0),
+        stijl: String(m.get("stijl") ?? ""),
+        tekst: t instanceof Y.Text ? t.toString() : String(t ?? ""),
+      });
+    }
+    return uit;
+  }
+
+  leeg(): boolean {
+    return this.model.length === 0;
+  }
+
+  /** Stap 3: de eerste deelnemer vult het model uit zijn document. */
+  async vul(): Promise<number> {
+    const blokken = vast(await this.adapter.ankersLeggen());
+    this.doc.transact(() => {
+      if (this.model.length) this.model.delete(0, this.model.length);
+      this.model.insert(0, blokken.map(maakBlok));
+    }, this.herkomst);
+    this.zetBasis(blokken);
+    return blokken.length;
+  }
+
+  /**
+   * Stap 4: een volgende deelnemer sluit aan. Het eigen document wordt gelijk
+   * gemaakt aan het model: wat ontbreekt komt erbij, wat het model niet kent
+   * gaat weg, wat afwijkt wordt overschreven. Zelfde ankers (zelfde versie):
+   * alleen de afwijkende blokken.
+   */
+  async sluitAan(): Promise<Wijziging> {
+    const lokaal = vast(await this.adapter.ankersLeggen());
+    this.zetBasis(lokaal);
+    return this.naarDocument(new Set());
+  }
+
+  /**
+   * Stap 5: lokale wijzigingen naar het model. `forceer`: ook lezen als de
+   * stand van de editor niet veranderde.
+   */
+  async vanDocument(forceer = false): Promise<number> {
+    const stand = await this.adapter.stand();
+    if (!forceer && stand >= 0 && stand === this.laatsteStand) return 0;
+    let lokaal = await this.adapter.blokken();
+    if (lokaal.some((b) => !b.id)) lokaal = await this.adapter.ankersLeggen();
+    // De stand van vóór het lezen: wat daarna nog veranderde, leest de volgende tik.
+    this.laatsteStand = stand;
+    const nu = vast(lokaal);
+    // Dubbele ankers (een alinea gekopieerd): de tweede telt niet mee tot de adapter een nieuw anker legt.
+    const gezien = new Set<string>();
+    const uniek = nu.filter((b) => (gezien.has(b.id) ? false : (gezien.add(b.id), true)));
+
+    let n = 0;
+    const ids = new Set(uniek.map((b) => b.id));
+    this.doc.transact(() => {
+      // Verwijderd in het document.
+      for (const id of this.volgorde) {
+        if (ids.has(id)) continue;
+        const i = this.indexVan(id);
+        if (i >= 0) {
+          this.model.delete(i, 1);
+          n++;
+        }
+      }
+      // Nieuw en gewijzigd.
+      for (let i = 0; i < uniek.length; i++) {
+        const b = uniek[i]!;
+        const oud = this.basis.get(b.id);
+        if (!oud) {
+          if (this.indexVan(b.id) >= 0) continue; // al in het model (van een ander)
+          let na = -1;
+          for (let j = i - 1; j >= 0 && na < 0; j--) na = this.indexVan(uniek[j]!.id);
+          this.model.insert(na + 1, [maakBlok(b)]);
+          n++;
+          continue;
+        }
+        const i2 = this.indexVan(b.id);
+        if (i2 < 0) continue; // door een ander verwijderd; dat volgt in naarDocument
+        const m = this.model.get(i2);
+        let gewijzigd = false;
+        if (oud.tekst !== b.tekst) {
+          const t = m.get("tekst") as Y.Text;
+          const v = verschil(oud.tekst, b.tekst);
+          // De plek is in de basis. Heeft een ander het blok intussen gewijzigd (nog niet in
+          // mijn document), dan schuift die plek mee met wat de ander deed.
+          const pos = Math.min(verschuif(v.pos, verschil(oud.tekst, t.toString())), t.length);
+          if (v.weg) t.delete(pos, Math.min(v.weg, t.length - pos));
+          if (v.erbij) t.insert(pos, v.erbij);
+          gewijzigd = true;
+        }
+        if (oud.soort !== b.soort || oud.niveau !== b.niveau) {
+          m.set("soort", b.soort);
+          m.set("niveau", b.niveau);
+          m.set("stijl", b.stijl);
+          gewijzigd = true;
+        }
+        if (gewijzigd) n++;
+      }
+    }, this.herkomst);
+    this.zetBasis(uniek);
+    return n;
+  }
+
+  /**
+   * Stap 6: wat anderen deden naar het document. `bezet`: blokken waar de
+   * eigen cursor staat; die wachten.
+   */
+  async naarDocument(bezet: Set<string>): Promise<Wijziging> {
+    const model = this.modelBlokken();
+    const inModel = new Set(model.map((b) => b.id));
+    let n = 0;
+    for (const id of [...this.volgorde]) {
+      if (inModel.has(id)) continue;
+      await this.adapter.verwijder(id);
+      this.basis.delete(id);
+      n++;
+    }
+    const wachtend: string[] = [];
+    const nieuweVolgorde: string[] = [];
+    let vorige: string | null = null;
+    for (const b of model) {
+      const oud = this.basis.get(b.id);
+      if (!oud) {
+        await this.adapter.voegIn(vorige, b);
+        this.basis.set(b.id, b);
+        n++;
+      } else if (oud.tekst !== b.tekst || oud.soort !== b.soort || oud.niveau !== b.niveau) {
+        if (bezet.has(b.id)) wachtend.push(b.id);
+        else {
+          await this.adapter.schrijfBlok(b);
+          this.basis.set(b.id, b);
+          n++;
+        }
+      }
+      nieuweVolgorde.push(b.id);
+      vorige = b.id;
+    }
+    this.volgorde = nieuweVolgorde;
+    // Eigen schrijfacties veranderen de stand van de editor: niet terug naar het model sturen.
+    if (n) this.laatsteStand = await this.adapter.stand();
+    return { naarModel: 0, naarDocument: n, wachtend };
+  }
+
+  /** Voor de vastlegger en de toetsen: wijkt het document af van het model? */
+  async afwijkingen(): Promise<string[]> {
+    const lokaal = new Map(vast(await this.adapter.blokken()).map((b) => [b.id, b]));
+    const uit: string[] = [];
+    for (const b of this.modelBlokken()) {
+      const l = lokaal.get(b.id);
+      if (!l || l.tekst !== b.tekst || l.soort !== b.soort || l.niveau !== b.niveau) uit.push(b.id);
+    }
+    return uit;
+  }
+
+  private indexVan(id: string): number {
+    const a = this.model.toArray();
+    for (let i = 0; i < a.length; i++) if (a[i]!.get("id") === id) return i;
+    return -1;
+  }
+
+  private zetBasis(blokken: VastBlok[]) {
+    this.basis = new Map(blokken.map((b) => [b.id, { ...b }]));
+    this.volgorde = blokken.map((b) => b.id);
+  }
+}
+
+function vast(blokken: RtcBlok[]): VastBlok[] {
+  return blokken.filter((b): b is VastBlok => typeof b.id === "string" && b.id.length > 0);
+}
+
+function maakBlok(b: VastBlok): Y.Map<unknown> {
+  const m = new Y.Map<unknown>();
+  m.set("id", b.id);
+  m.set("soort", b.soort);
+  m.set("niveau", b.niveau);
+  m.set("stijl", b.stijl);
+  m.set("tekst", new Y.Text(b.tekst));
+  return m;
+}
+
+/** Een plek in de oude tekst, na een wijziging `r` van een ander. */
+function verschuif(pos: number, r: { pos: number; weg: number; erbij: string }): number {
+  if (pos <= r.pos) return pos;
+  if (pos >= r.pos + r.weg) return pos + r.erbij.length - r.weg;
+  return r.pos + r.erbij.length;
+}
+
+/** Het kleinste aaneengesloten verschil: gemeenschappelijk begin en einde eraf. */
+export function verschil(oud: string, nieuw: string): { pos: number; weg: number; erbij: string } {
+  let begin = 0;
+  const max = Math.min(oud.length, nieuw.length);
+  while (begin < max && oud.charCodeAt(begin) === nieuw.charCodeAt(begin)) begin++;
+  let eind = 0;
+  while (eind < max - begin && oud.charCodeAt(oud.length - 1 - eind) === nieuw.charCodeAt(nieuw.length - 1 - eind)) eind++;
+  return { pos: begin, weg: oud.length - begin - eind, erbij: nieuw.slice(begin, nieuw.length - eind) };
+}
