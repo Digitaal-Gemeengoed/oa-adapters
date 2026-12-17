@@ -26,6 +26,14 @@ export class GeheugenEditor implements SamenwerkAdapter {
   wijzigingen = 0;
   cursorOp: number | null = null;
   vergrendeld = new Map<string, string>();
+  /** Meldingen aan de sessie (zoals de extensie): uit te zetten om de oude werking te meten. */
+  meldt = true;
+  private luisteraars = new Set<() => void>();
+  leesBlokAanroepen = 0;
+  blokkenAanroepen = 0;
+  private gebeurd() {
+    if (this.meldt) for (const f of this.luisteraars) f();
+  }
 
   constructor(naam: string, teksten: (string | Partial<Alinea>)[]) {
     this.editor = naam;
@@ -51,6 +59,7 @@ export class GeheugenEditor implements SamenwerkAdapter {
     a.tekst = a.tekst.slice(0, p) + tekst + a.tekst.slice(p);
     this.cursorOp = i;
     this.wijzigingen++;
+    this.gebeurd();
   }
   /** Opmaak zetten op tekens van..tot in alinea i (zoals de gebruiker met Ctrl+B). */
   opmaak(i: number, van: number, tot: number, a: Kenmerken) {
@@ -59,17 +68,20 @@ export class GeheugenEditor implements SamenwerkAdapter {
     al.stukken = pasToeOp(nu, [{ soort: "opmaak", pos: van, n: tot - van, a }]);
     this.cursorOp = i;
     this.wijzigingen++;
+    this.gebeurd();
   }
   /** Enter achter alinea i: een nieuwe, lege alinea zonder anker. */
   enter(i: number, tekst = "") {
     this.alineas.splice(i + 1, 0, { anker: null, soort: "alinea", niveau: 0, stijl: "Standard", tekst });
     this.cursorOp = i + 1;
     this.wijzigingen++;
+    this.gebeurd();
   }
   wis(i: number) {
     this.alineas.splice(i, 1);
     this.cursorOp = null;
     this.wijzigingen++;
+    this.gebeurd();
   }
   teksten(): string[] {
     return this.alineas.map((a) => a.tekst);
@@ -85,10 +97,23 @@ export class GeheugenEditor implements SamenwerkAdapter {
     return this.blokken();
   }
   async blokken(): Promise<RtcBlok[]> {
+    this.blokkenAanroepen++;
     return this.alineas.map((a) => ({ id: a.anker, soort: a.soort, niveau: a.niveau, stijl: a.stijl, tekst: a.tekst, ...(a.stukken ? { stukken: normaliseer(a.stukken) } : {}) }));
   }
   async stand(): Promise<number> {
     return this.wijzigingen;
+  }
+  async snelleStand() {
+    return { n: this.wijzigingen, aantal: this.alineas.length, cursor: await this.cursor() };
+  }
+  async leesBlok(id: string): Promise<RtcBlok | null> {
+    this.leesBlokAanroepen++;
+    const a = this.alineas.find((x) => x.anker === id);
+    return a ? { id: a.anker, soort: a.soort, niveau: a.niveau, stijl: a.stijl, tekst: a.tekst, ...(a.stukken ? { stukken: normaliseer(a.stukken) } : {}) } : null;
+  }
+  opWijziging(cb: () => void): () => void {
+    this.luisteraars.add(cb);
+    return () => this.luisteraars.delete(cb);
   }
   private index(id: string): number {
     const i = this.alineas.findIndex((a) => a.anker === id);

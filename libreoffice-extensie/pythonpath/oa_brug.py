@@ -221,12 +221,15 @@ class Brug:
         # Bestaat het document nog? Ook dit op de hoofdthread: een UNO-aanroep
         # vanuit deze thread naast werk op de hoofdthread laat PyUNO soms de
         # eigenschappen van een nieuw object missen (AttributeError: Title).
-        try:
-            h(lambda: doc.getDocumentProperties())
-        except TimeoutError:
-            raise
-        except Exception:
-            raise _Weg()
+        # Samen bewerken vraagt dit elke tik: daar zonder de extra stap; een gesloten
+        # document merkt de vraag zelf (DisposedException, zie rtc()).
+        if pad not in SNEL:
+            try:
+                h(lambda: doc.getDocumentProperties())
+            except TimeoutError:
+                raise
+            except Exception:
+                raise _Weg()
         if self.inzage.actief and pad not in TIJDENS_INZAGE and not (pad == "/eigenschap" and methode == "GET"):
             raise NietUitvoerbaar("De originele waarden staan nu in de tekst. Verberg ze eerst (Anonimiseren → Originelen verbergen).")
         if methode == "GET" and pad == "/status":
@@ -321,8 +324,17 @@ class Brug:
             self.rtc_teller = h(lambda: rtc.Teller(doc))
         try:
             if methode == "GET" and pad == "/rtc/stand":
-                # Elke tik: de teller en meteen de cursor, in één keer.
-                return {"n": self.rtc_teller.n, "cursor": h(lambda: rtc.cursor(doc))}
+                # Elke tik: de teller, het aantal alinea's en de cursor, in één keer op de hoofdthread.
+                return dict(zip(("aantal", "cursor"), h(lambda: (rtc.aantal_alineas(doc), rtc.cursor(doc)))), n=self.rtc_teller.n, c=self.rtc_teller.c)
+            if methode == "GET" and pad == "/rtc/wacht":
+                # Lang wachten tot er iets gebeurt (typen, cursor); niet op de hoofdthread.
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(volledig).query)
+                return self.rtc_teller.wacht(int(q.get("n", ["-1"])[0]), int(q.get("c", ["-1"])[0]), min(float(q.get("s", ["20"])[0]), 25.0))
+            if methode == "GET" and pad == "/rtc/blok":
+                from urllib.parse import parse_qs, urlparse
+                id_ = parse_qs(urlparse(volledig).query).get("id", [""])[0]
+                return {"blok": h(lambda: rtc.lees_blok(doc, id_))}
             if methode == "POST" and pad == "/rtc/ankers":
                 return {"blokken": h(lambda: rtc.ankers_leggen(doc))}
             if methode == "GET" and pad == "/rtc/blokken":
@@ -351,6 +363,12 @@ class Brug:
                 return h(lambda: rtc.ga_naar(doc, lichaam["id"], lichaam.get("kolom", 0)))
         except rtc.NietGevonden as e:
             raise NietUitvoerbaar(str(e))
+        except (NietUitvoerbaar, _Onbekend, TimeoutError):
+            raise
+        except Exception as e:
+            if "Disposed" in type(e).__name__ or "Disposed" in repr(e):
+                raise _Weg()
+            raise
         raise _Onbekend()
 
     def paneeladres(self):
@@ -374,6 +392,9 @@ class Brug:
         self.server.shutdown()
         self.server.server_close()
 
+
+# Vragen van samen bewerken die elke tik komen: zonder de aparte controle of het document er nog is.
+SNEL = {"/rtc/stand", "/rtc/wacht", "/rtc/blok", "/rtc/cursor"}
 
 # Wat kan zolang de originelen in de tekst staan: niets dat de inhoud leest of wijzigt.
 TIJDENS_INZAGE = {"/status", "/pii/klik", "/pii/plekken", "/pii/toon", "/pii/inzien", "/pii/verbergen", "/pii/inzage", "/eigenschappen"}

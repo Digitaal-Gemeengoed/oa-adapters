@@ -48,8 +48,8 @@ async function totDat(f: () => boolean | Promise<boolean>, ms = 4000, wat = "voo
   throw new Error(`${wat} niet bereikt binnen ${ms} ms`);
 }
 
-function deelnemer(editor: GeheugenEditor, object: string, wie: { s: string; n: string; r?: "schrijven" | "lezen" }, haalVersie?: (v: number) => Promise<{ inhoud: string; formaat: string }>) {
-  const sw = new Samenwerken(editor, { tik: 40, basis: `http://127.0.0.1:${poort}/` });
+function deelnemer(editor: GeheugenEditor, object: string, wie: { s: string; n: string; r?: "schrijven" | "lezen" }, haalVersie?: (v: number) => Promise<{ inhoud: string; formaat: string }>, opties: { tik?: number; actiefTik?: number } = { tik: 40, actiefTik: 40 }) {
+  const sw = new Samenwerken(editor, { ...opties, basis: `http://127.0.0.1:${poort}/` });
   let stand!: SamenwerkStand;
   sw.abonneer((s) => (stand = s));
   sw.koppel({
@@ -374,4 +374,45 @@ test("opmaakprofielen: melding bij de ander, en na een vastgelegde versie overne
   assert.equal(bram.stand.stijlenOvernemen, null);
   await bram.sw.verlaat();
   await ans.sw.verlaat();
+});
+
+test("sneller: alleen het blok van de cursor lezen, en meteen tikken bij een wijziging (eigen of van een ander)", { skip: !MET_DIENST && "oa-samenwerken niet gevonden" }, async () => {
+  /** Typen bij Ans tot de tekst bij Bram staat, in ms (mediaan van een paar keer). */
+  async function meet(meldt: boolean, opties: { tik?: number; actiefTik?: number }) {
+    const object = randomUUID();
+    const alineas = Array.from({ length: 40 }, (_, i) => `Alinea ${i} met wat tekst`);
+    const ea = new GeheugenEditor("libreoffice", alineas);
+    const eb = new GeheugenEditor("libreoffice", []);
+    for (const e of [ea, eb]) {
+      e.meldt = meldt;
+      if (!meldt) Object.assign(e, { snelleStand: undefined, leesBlok: undefined, opWijziging: undefined });
+    }
+    const ans = deelnemer(ea, object, { s: "ans", n: "Ans" }, undefined, opties);
+    await ans.sw.doeMee();
+    await totDat(() => ans.stand.fase === "verbonden");
+    const bram = deelnemer(eb, object, { s: "bram", n: "Bram" }, undefined, opties);
+    await bram.sw.doeMee();
+    await totDat(() => bram.stand.fase === "verbonden" && gelijk(ea, eb), 5000);
+    await wacht(3500); // rustig: buiten het snelle venster
+    const tijden: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      const t0 = performance.now();
+      ea.typ(20, `!${k}`);
+      await totDat(() => eb.teksten()[20]!.endsWith(`!${k}`), 5000);
+      tijden.push(performance.now() - t0);
+      await wacht(3500);
+    }
+    const lb = ea.leesBlokAanroepen;
+    const bl = ea.blokkenAanroepen;
+    await bram.sw.verlaat();
+    await ans.sw.verlaat();
+    tijden.sort((x, y) => x - y);
+    return { mediaan: Math.round(tijden[1]!), leesBlok: lb, blokken: bl };
+  }
+  const oud = await meet(false, { tik: 700, actiefTik: 700 });
+  const nieuw = await meet(true, {});
+  console.log(`  van Ans naar Bram: vroeger ${oud.mediaan} ms (elke 700 ms kijken, hele document); nu ${nieuw.mediaan} ms; Ans las nu ${nieuw.leesBlok}× één blok en ${nieuw.blokken}× het hele document`);
+  assert.ok(nieuw.mediaan < 150, `nu ${nieuw.mediaan} ms`);
+  assert.ok(nieuw.mediaan < oud.mediaan / 3);
+  assert.ok(nieuw.leesBlok >= 3, "het snelle pad werd gebruikt");
 });

@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.44.0 — 2026-12-17
+
+- Samen bewerken: **snellere adapters**. Van typen bij de een tot de tekst bij de ander: van ±700 ms naar ±20 ms (gemeten in `test/samenwerken.test.ts`, twee deelnemers via de echte samenwerkdienst op dezelfde machine; over het netwerk komt de reistijd erbij).
+  - **Meteen tikken bij een gebeurtenis** in plaats van elke 700 ms te kijken: de editor meldt typen en cursorbewegingen (`opWijziging`), en een wijziging van een ander laat de sessie direct schrijven. Daarna een paar seconden snel (150 ms), in rust 1 tot 2 seconden.
+  - **Alleen het blok van de cursor lezen** zolang het aantal alinea's gelijk blijft (`snelleStand`, `leesBlok`); het hele document alleen bij een andere structuur, als het blok van de cursor niet veranderde, en als vangnet elke 5 seconden (alleen als er iets veranderde).
+  - LibreOffice-extensie 0.23.0: de teller meldt ook cursorbewegingen; `/rtc/wacht` (lang wachten, niet op de hoofdthread, ook via het kanaal van de webweergave), `/rtc/blok`, en `/rtc/stand` met het aantal alinea's. Vragen die elke tik komen, slaan de aparte controle op het document over (één stap op de hoofdthread minder).
+  - Collabora-extensie 0.5.0: `snelle-stand` en `blok` in `kit-rtc.js`; meldingen via `onModified` en `onSelectionChanged`.
+
 ## 0.43.0 — 2026-12-17
 
 - Samen bewerken: de cursors van anderen en het overnemen van opmaakprofielen (stap 3 en 4).

@@ -251,6 +251,41 @@ class TestRtc(unittest.TestCase):
         self.assertEqual([x["tekst"] for x in rtc.blokken(self.doc)], ["Nota", "Andere tekst", "Voorstel"])
         self.assertEqual([x["id"] for x in rtc.blokken(self.doc)], [x["id"] for x in b])
 
+    def test_snel_lezen_en_wachten(self):
+        if self.R is not rtc:
+            self.assertEqual(self.R._roep(self.doc, "snelle-stand")["aantal"], 3)
+            b = self.R.ankers_leggen(self.doc)
+            self.assertEqual(self.R._roep(self.doc, "blok", {"id": b[1]["id"]})["tekst"], "Aanleiding")
+            self.assertIsNone(self.R._roep(self.doc, "blok", {"id": "bestaatniet"}))
+            return
+        import threading
+        b = rtc.ankers_leggen(self.doc)
+        self.assertEqual(rtc.aantal_alineas(self.doc), 3)
+        self.assertEqual(rtc.lees_blok(self.doc, b[1]["id"])["tekst"], "Aanleiding")
+        self.assertIsNone(rtc.lees_blok(self.doc, "bestaatniet"))
+        t = rtc.Teller(self.doc)
+        try:
+            # Zonder gebeurtenis: wachten tot de tijd om is.
+            t0 = time.time()
+            self.assertEqual(t.wacht(t.n, t.c, 0.3), {"n": t.n, "c": t.c})
+            self.assertGreaterEqual(time.time() - t0, 0.25)
+            # Een wijziging maakt de wachtende meteen wakker.
+            n0, c0 = t.n, t.c
+            uit = {}
+            th = threading.Thread(target=lambda: uit.update(t.wacht(n0, c0, 10)))
+            th.start()
+            time.sleep(0.1)
+            t0 = time.time()
+            rtc.schrijf_blok(self.doc, dict(b[1], tekst="Snel"))
+            th.join(5)
+            self.assertLess(time.time() - t0, 1.0)
+            self.assertNotEqual(uit["n"], n0)
+            # Na Enter: één alinea meer.
+            rtc.voeg_in(self.doc, b[1]["id"], {"id": "snel0001", "soort": "alinea", "niveau": 0, "stijl": "standaard", "tekst": "x"})
+            self.assertEqual(rtc.aantal_alineas(self.doc), 4)
+        finally:
+            t.los()
+
     def test_snelheid_groot_document(self):
         doc = nieuw(self.ctx, [("Alinea %d met wat tekst om te lezen" % i, "Standard") for i in range(300)])
         try:

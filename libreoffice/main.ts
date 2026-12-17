@@ -107,6 +107,8 @@ async function start() {
     if (!nieuwerOfGelijk(extensieVersie, "0.21.0")) (sa as { pasToe?: unknown }).pasToe = undefined;
     // Opmaakprofielen (afdruk en overnemen) vragen extensie 0.22.0.
     if (!nieuwerOfGelijk(extensieVersie, "0.22.0")) Object.assign(sa, { stijlAfdruk: undefined, neemStijlenOver: undefined });
+    // Sneller (alleen het blok van de cursor lezen, meldingen van de editor) vraagt 0.23.0.
+    if (!nieuwerOfGelijk(extensieVersie, "0.23.0")) Object.assign(sa, { snelleStand: undefined, leesBlok: undefined, opWijziging: undefined });
     samenwerken = new Samenwerken(sa);
   }
   plaatsPaneel(document.getElementById("paneel")!, adapter, { knoppen: brug.ingebed ? "boven" : "rechts", module: wacht, samenwerken });

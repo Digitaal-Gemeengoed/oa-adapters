@@ -36,7 +36,27 @@ export class CollaboraSamenwerk implements SamenwerkAdapter {
     if (!this.gebeurtenissen || ++this.tikken % 5 === 0) return -1;
     return this.teller;
   }
-  cursor(): Promise<Cursor | null> {
+  private laatsteCursor: { cursor: Cursor | null; tijd: number } | null = null;
+  /** Aantal alinea's en cursor in één aanroep; de teller uit de gebeurtenissen (of -1). */
+  async snelleStand(): Promise<{ n: number; aantal: number; cursor: Cursor | null }> {
+    const s = await this.tv.rtc<{ aantal: number; cursor: Cursor | null }>("snelle-stand");
+    this.laatsteCursor = { cursor: s.cursor, tijd: Date.now() };
+    return { ...s, n: await this.stand() };
+  }
+  leesBlok(id: string): Promise<RtcBlok | null> {
+    return this.tv.rtc<RtcBlok | null>("blok", { id });
+  }
+  /** cool.document.onModified en onSelectionChanged, doorgegeven door brug.js. */
+  opWijziging(cb: () => void): () => void {
+    const a = this.tv.bij("gewijzigd", cb);
+    const b = this.tv.bij("selectie", cb);
+    return () => {
+      a();
+      b();
+    };
+  }
+  async cursor(): Promise<Cursor | null> {
+    if (this.laatsteCursor && Date.now() - this.laatsteCursor.tijd < 200) return this.laatsteCursor.cursor;
     return this.tv.rtc<Cursor | null>("cursor");
   }
   async schrijfBlok(b: VastBlok): Promise<void> {

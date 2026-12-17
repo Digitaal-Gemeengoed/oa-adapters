@@ -105,8 +105,39 @@ export class Modelbinding {
    * stand van de editor niet veranderde.
    */
   async vanDocument(forceer = false): Promise<number> {
-    const stand = await this.adapter.stand();
-    if (!forceer && stand >= 0 && stand === this.laatsteStand) return 0;
+    // Het snelle pad: zelfde structuur en de cursor in een bekend blok: alleen dat blok lezen.
+    if (this.adapter.snelleStand && this.adapter.leesBlok) {
+      const s = await this.adapter.snelleStand();
+      this.laatsteSnelle = s;
+      if (!forceer && s.n >= 0 && s.n === this.laatsteStand) return 0;
+      // Het vangnet (forceer) alleen als er sinds de vorige keer alles lezen iets veranderde.
+      if (forceer && s.n >= 0 && s.n === this.standVolledig) return 0;
+      const id = s.cursor?.id;
+      if (!forceer && id && s.aantal === this.volgorde.length && this.basis.has(id)) {
+        const b = await this.adapter.leesBlok(id);
+        if (b && b.id === id && verschilt(this.basis.get(id)!, b)) {
+          this.laatsteStand = s.n;
+          let n = 0;
+          this.doc.transact(() => (n = this.blokNaarModel(this.basis.get(id)!, b as VastBlok) ? 1 : 0), this.herkomst);
+          this.basis.set(id, { ...(b as VastBlok) });
+          return n;
+        }
+        // Het blok van de cursor is niet veranderd: dan ergens anders (zoeken en vervangen,
+        // een menu): alles lezen, hieronder.
+      }
+      return this.vanHeelDocument(s.n);
+    }
+    return this.vanHeelDocument(await this.adapter.stand(), forceer);
+  }
+
+  /** De laatste snelle stand (met de cursor), voor de sessie: dan hoeft die niet nog eens te vragen. */
+  laatsteSnelle: { n: number; aantal: number; cursor: { id: string | null; kolom: number } | null } | null = null;
+
+  private standVolledig = Number.NaN;
+
+  private async vanHeelDocument(stand: number, forceer = false): Promise<number> {
+    this.standVolledig = stand;
+    if (!forceer && !this.adapter.snelleStand && stand >= 0 && stand === this.laatsteStand) return 0;
     let lokaal = await this.adapter.blokken();
     if (lokaal.some((b) => !b.id)) lokaal = await this.adapter.ankersLeggen();
     // De stand van vóór het lezen: wat daarna nog veranderde, leest de volgende tik.
@@ -140,40 +171,45 @@ export class Modelbinding {
           n++;
           continue;
         }
-        const i2 = this.indexVan(b.id);
-        if (i2 < 0) continue; // door een ander verwijderd; dat volgt in naarDocument
-        const m = this.model.get(i2);
-        let gewijzigd = false;
-        if (!gelijkeStukken(stukkenVan(oud), stukkenVan(b))) {
-          const t = m.get("tekst") as Y.Text;
-          if (t.toString() === oud.tekst) {
-            // Het gewone geval: het model is nog gelijk aan de basis. Tekst en opmaak precies.
-            for (const x of bewerkingen(stukkenVan(oud), stukkenVan(b))) {
-              if (x.soort === "weg") t.delete(x.pos, x.n);
-              else if (x.soort === "erbij") t.insert(x.pos, x.tekst, voorYjs(x.a));
-              else t.format(x.pos, x.n, voorYjs(x.a));
-            }
-          } else {
-            // Een ander wijzigde dit blok intussen (zeldzaam, door de grendel): alleen de tekst,
-            // op een plek die meeschuift met wat de ander deed.
-            const v = verschil(oud.tekst, b.tekst);
-            const pos = Math.min(verschuif(v.pos, verschil(oud.tekst, t.toString())), t.length);
-            if (v.weg) t.delete(pos, Math.min(v.weg, t.length - pos));
-            if (v.erbij) t.insert(pos, v.erbij);
-          }
-          gewijzigd = true;
-        }
-        if (oud.soort !== b.soort || oud.niveau !== b.niveau || oud.stijl !== b.stijl) {
-          m.set("soort", b.soort);
-          m.set("niveau", b.niveau);
-          m.set("stijl", b.stijl);
-          gewijzigd = true;
-        }
-        if (gewijzigd) n++;
+        if (this.blokNaarModel(oud, b)) n++;
       }
     }, this.herkomst);
     this.zetBasis(uniek);
     return n;
+  }
+
+  /** Eén blok van het document naar het model (binnen een transactie). */
+  private blokNaarModel(oud: VastBlok, b: VastBlok): boolean {
+    const i2 = this.indexVan(b.id);
+    if (i2 < 0) return false; // door een ander verwijderd; dat volgt in naarDocument
+    const m = this.model.get(i2);
+    let gewijzigd = false;
+    if (!gelijkeStukken(stukkenVan(oud), stukkenVan(b))) {
+      const t = m.get("tekst") as Y.Text;
+      if (t.toString() === oud.tekst) {
+        // Het gewone geval: het model is nog gelijk aan de basis. Tekst en opmaak precies.
+        for (const x of bewerkingen(stukkenVan(oud), stukkenVan(b))) {
+          if (x.soort === "weg") t.delete(x.pos, x.n);
+          else if (x.soort === "erbij") t.insert(x.pos, x.tekst, voorYjs(x.a));
+          else t.format(x.pos, x.n, voorYjs(x.a));
+        }
+      } else {
+        // Een ander wijzigde dit blok intussen (zeldzaam, door de grendel): alleen de tekst,
+        // op een plek die meeschuift met wat de ander deed.
+        const v = verschil(oud.tekst, b.tekst);
+        const pos = Math.min(verschuif(v.pos, verschil(oud.tekst, t.toString())), t.length);
+        if (v.weg) t.delete(pos, Math.min(v.weg, t.length - pos));
+        if (v.erbij) t.insert(pos, v.erbij);
+      }
+      gewijzigd = true;
+    }
+    if (oud.soort !== b.soort || oud.niveau !== b.niveau || oud.stijl !== b.stijl) {
+      m.set("soort", b.soort);
+      m.set("niveau", b.niveau);
+      m.set("stijl", b.stijl);
+      gewijzigd = true;
+    }
+    return gewijzigd;
   }
 
   /**
@@ -214,7 +250,7 @@ export class Modelbinding {
     }
     this.volgorde = nieuweVolgorde;
     // Eigen schrijfacties veranderen de stand van de editor: niet terug naar het model sturen.
-    if (n) this.laatsteStand = await this.adapter.stand();
+    if (n) this.laatsteStand = this.adapter.snelleStand ? (await this.adapter.snelleStand()).n : await this.adapter.stand();
     return { naarModel: 0, naarDocument: n, wachtend };
   }
 

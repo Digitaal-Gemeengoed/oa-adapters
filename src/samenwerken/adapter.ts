@@ -47,6 +47,19 @@ export interface SamenwerkAdapter {
    * (dan leest de binding elke tik).
    */
   stand(): Promise<number>;
+  /**
+   * Snel, voor elke tik: de teller, het aantal alinea's en de cursor in één
+   * vraag. Met leesBlok leest de binding dan alleen het blok van de cursor
+   * zolang de structuur gelijk blijft.
+   */
+  snelleStand?(): Promise<{ n: number; aantal: number; cursor: Cursor | null }>;
+  /** Eén blok; null als het anker weg is of niet meer een eigen alinea begint. */
+  leesBlok?(id: string): Promise<RtcBlok | null>;
+  /**
+   * De editor meldt zelf dat er iets gebeurde (typen, cursor): dan tikt de
+   * sessie meteen in plaats van te wachten. Geeft een functie die het stopt.
+   */
+  opWijziging?(cb: () => void): () => void;
   /** Vervangt tekst en stijl binnen het anker; laat de cursor staan als die elders is. */
   schrijfBlok(b: VastBlok): Promise<void>;
   /** Voegt een alinea in na het anker `na` (null: aan het begin), met dit anker. */

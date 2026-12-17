@@ -107,8 +107,13 @@ export interface Kaartje {
 }
 
 export interface SamenwerkOpties {
-  /** Tik van de binding in ms. */
+  /**
+   * Tik van de binding in ms als er niets gebeurt (standaard 1000; met meldingen
+   * van de editor 2000). Na een wijziging (eigen of van een ander) tikt de sessie
+   * meteen, en daarna een paar seconden snel (actiefTik, standaard 150).
+   */
   tik?: number;
+  actiefTik?: number;
   grendelS?: number;
   /** Adres waartegen een relatief `adres` wordt opgelost; standaard de pagina. */
   basis?: string;
@@ -180,7 +185,6 @@ export class Samenwerken {
   private gesynct = false;
   private bindingKlaar = false;
   private modelVeranderd = false;
-  private tikTimer: ReturnType<typeof setInterval> | null = null;
   private bezig = false;
   private herstelPoging = 0;
   private herstelTimer: ReturnType<typeof setTimeout> | null = null;
@@ -189,6 +193,11 @@ export class Samenwerken {
   private laatsteCursor: string | null = null;
   private toegepast = new Map<string, string>(); // grendels: blok → door
   private laatsteKolom: number | null = null;
+  private volgendeTik: ReturnType<typeof setTimeout> | null = null;
+  private nogEenTik = false;
+  private actiefTot = 0;
+  private laatsteVolledig = 0;
+  private stopMeldingen: (() => void) | null = null;
   private haalVersie: ((versie: number) => Promise<{ inhoud: string; formaat: string }>) | null = null;
   private stijlAfdruk: string | null = null;
   private stijlTik = 0;
@@ -252,8 +261,10 @@ export class Samenwerken {
     this.stoppen = true;
     if (this.herstelTimer) clearTimeout(this.herstelTimer);
     this.herstelTimer = null;
-    if (this.tikTimer) clearInterval(this.tikTimer);
-    this.tikTimer = null;
+    if (this.volgendeTik) clearTimeout(this.volgendeTik);
+    this.volgendeTik = null;
+    this.stopMeldingen?.();
+    this.stopMeldingen = null;
     // Eerst de laatste eigen wijzigingen naar het model, dan de grendels weg.
     if (this.binding && this.bindingKlaar && this.stand.rol === "schrijven" && this.ws?.readyState === 1) {
       try {
@@ -436,6 +447,7 @@ export class Samenwerken {
     doc.on("update", (u: Uint8Array, herkomst: unknown) => {
       if (herkomst === VAN_DIENST) {
         this.modelVeranderd = true;
+        this.plan(0, true);
         return;
       }
       if (this.stand.rol !== "schrijven") return;
@@ -621,18 +633,53 @@ export class Samenwerken {
     }
     this.zet({ fase: "verbonden" });
     this.banners((b) => b.filter((x) => x.soort !== "verbinding"));
-    if (!this.tikTimer) this.tikTimer = setInterval(() => void this.tik(), this.opties.tik ?? 700);
+    // Meldt de editor zelf wat er gebeurt, dan tikken we meteen; anders kijken we geregeld.
+    if (this.adapter.opWijziging && !this.stopMeldingen) this.stopMeldingen = this.adapter.opWijziging(() => this.plan(0, true));
+    this.plan(0);
   }
 
   /** Eén ronde van de binding: eigen wijzigingen, cursor, grendels, wijzigingen van anderen. */
+  /**
+   * De volgende tik plannen. `meteen`: er gebeurde iets (in de editor of bij een
+   * ander); dan tikken we zo snel mogelijk en blijven we een paar seconden snel.
+   */
+  private plan(ms: number, meteen = false): void {
+    if (this.stoppen || !this.bindingKlaar) return;
+    if (meteen) this.actiefTot = Date.now() + 3000;
+    if (this.bezig) {
+      // Er loopt al een tik: daarna meteen nog een.
+      if (meteen) this.nogEenTik = true;
+      return;
+    }
+    if (this.volgendeTik) {
+      if (!meteen) return;
+      clearTimeout(this.volgendeTik);
+    }
+    this.volgendeTik = setTimeout(() => {
+      this.volgendeTik = null;
+      void this.tik();
+    }, meteen ? 0 : ms);
+  }
+
+  private wachttijd(): number {
+    if (Date.now() < this.actiefTot) return this.opties.actiefTik ?? 150;
+    return this.opties.tik ?? (this.adapter.opWijziging ? 2000 : 1000);
+  }
+
   async tik(): Promise<void> {
     if (this.bezig || !this.binding || !this.bindingKlaar) return;
     this.bezig = true;
+    this.nogEenTik = false;
     const binding = this.binding;
     try {
       let actief = false;
-      if (this.stand.rol === "schrijven" && this.ws?.readyState === 1) actief = (await binding.vanDocument()) > 0;
-      const c = await this.adapter.cursor();
+      // Af en toe het hele document lezen, als vangnet naast het snelle pad.
+      const volledig = Date.now() - this.laatsteVolledig > 5000;
+      if (volledig) this.laatsteVolledig = Date.now();
+      if (this.stand.rol === "schrijven" && this.ws?.readyState === 1) actief = (await binding.vanDocument(volledig)) > 0;
+      if (actief) this.actiefTot = Date.now() + 3000;
+      // De cursor kwam al mee met de snelle stand; anders apart vragen.
+      const c = binding.laatsteSnelle && this.stand.rol === "schrijven" && this.ws?.readyState === 1 ? binding.laatsteSnelle.cursor : await this.adapter.cursor();
       const blok = c?.id ?? null;
       const kolom = c ? c.kolom : null;
       if (blok !== this.laatsteCursor || kolom !== this.laatsteKolom) actief = true;
@@ -651,6 +698,7 @@ export class Samenwerken {
       this.zet({ melding: (e as Error).message });
     } finally {
       this.bezig = false;
+      if (this.binding === binding) this.plan(this.nogEenTik ? 0 : this.wachttijd(), this.nogEenTik);
     }
   }
 

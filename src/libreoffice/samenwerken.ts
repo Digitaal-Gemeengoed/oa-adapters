@@ -24,6 +24,41 @@ export class LibreOfficeSamenwerk implements SamenwerkAdapter {
     this.laatsteCursor = { cursor: s.cursor, tijd: Date.now() };
     return s.n;
   }
+  /** Teller, aantal alinea's en cursor in één vraag (extensie 0.23.0). */
+  async snelleStand(): Promise<{ n: number; aantal: number; cursor: Cursor | null }> {
+    const s = await this.tv.rtc<{ n: number; aantal: number; cursor: Cursor | null }>("GET", "stand");
+    this.laatsteCursor = { cursor: s.cursor, tijd: Date.now() };
+    return s;
+  }
+  async leesBlok(id: string): Promise<RtcBlok | null> {
+    return (await this.tv.rtc<{ blok: RtcBlok | null }>("GET", `blok?id=${encodeURIComponent(id)}`)).blok;
+  }
+  /**
+   * Lang wachten op de brug (/rtc/wacht): de extensie antwoordt zodra er getypt
+   * wordt of de cursor beweegt. Zo ziet de sessie een wijziging meteen.
+   */
+  opWijziging(cb: () => void): () => void {
+    let gestopt = false;
+    void (async () => {
+      let n = -1;
+      let c = -1;
+      while (!gestopt) {
+        try {
+          const r = await this.tv.rtc<{ n: number; c: number }>("GET", `wacht?n=${n}&c=${c}&s=20`);
+          if (gestopt) break;
+          if (n !== -1 && (r.n !== n || r.c !== c)) cb();
+          n = r.n;
+          c = r.c;
+        } catch {
+          // Brug even weg (LibreOffice druk, paneel herladen): rustig opnieuw.
+          await new Promise((klaar) => setTimeout(klaar, 2000));
+        }
+      }
+    })();
+    return () => {
+      gestopt = true;
+    };
+  }
   async cursor(): Promise<Cursor | null> {
     // Net met de stand meegekomen: niet nog een keer vragen.
     if (this.laatsteCursor && Date.now() - this.laatsteCursor.tijd < 200) return this.laatsteCursor.cursor;

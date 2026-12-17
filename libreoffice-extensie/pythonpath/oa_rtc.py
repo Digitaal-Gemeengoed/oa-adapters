@@ -13,11 +13,13 @@ claude/OA-ontwerp-samen-bewerken.md, "De adapter".
 """
 import random
 import string
+import threading
 
 import uno
 import unohelper
 from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
 from com.sun.star.util import XModifyListener
+from com.sun.star.view import XSelectionChangeListener
 
 VOORVOEGSEL = "_oa_"
 GRENDEL = "_oa_grendel_"
@@ -65,25 +67,55 @@ class NietGevonden(Exception):
 
 # --- wijzigingsteller --------------------------------------------------------------
 
-class Teller(unohelper.Base, XModifyListener):
-    """Telt wijzigingen in het document, zodat het paneel niet elke tik alles leest."""
+class Teller(unohelper.Base, XModifyListener, XSelectionChangeListener):
+    """Telt wijzigingen en cursorbewegingen, zodat het paneel niet elke tik alles
+    leest, en meldt ze meteen aan wie wacht (wacht(): lang wachten op de brug)."""
 
     def __init__(self, doc):
         self.n = 0
+        self.c = 0
         self.doc = doc
+        self._gebeurd = threading.Condition()
         doc.addModifyListener(self)
+        self.controller = None
+        try:
+            self.controller = doc.getCurrentController()
+            self.controller.addSelectionChangeListener(self)
+        except Exception:
+            self.controller = None
+
+    def _meld(self):
+        with self._gebeurd:
+            self._gebeurd.notify_all()
 
     def modified(self, ev):
         self.n += 1
+        self._meld()
+
+    def selectionChanged(self, ev):
+        self.c += 1
+        self._meld()
 
     def disposing(self, ev):
         pass
+
+    def wacht(self, n, c, seconden=20.0):
+        """Wacht (niet op de hoofdthread) tot n of c verandert, of tot de tijd om is."""
+        with self._gebeurd:
+            self._gebeurd.wait_for(lambda: self.n != n or self.c != c, timeout=seconden)
+        return {"n": self.n, "c": self.c}
 
     def los(self):
         try:
             self.doc.removeModifyListener(self)
         except Exception:
             pass
+        try:
+            if self.controller is not None:
+                self.controller.removeSelectionChangeListener(self)
+        except Exception:
+            pass
+        self._meld()
 
 
 # --- hulp ----------------------------------------------------------------------------
@@ -619,3 +651,25 @@ def neem_stijlen_over(doc, inhoud_base64, formaat):
         except OSError:
             pass
     return {}
+
+
+# --- snel lezen (RTC: snellere adapters) ---------------------------------------
+# Per tik alleen: het aantal alinea's (structuur) en de cursor. Is de structuur
+# gelijk en staat de cursor in een bekend blok, dan leest het paneel alleen dat blok.
+
+def aantal_alineas(doc):
+    n = 0
+    for _ in _alineas(doc):
+        n += 1
+    return n
+
+
+def lees_blok(doc, id_):
+    """Eén blok, of None als het anker weg is of niet meer in een eigen alinea begint."""
+    bws = doc.getBookmarks()
+    if not bws.hasByName(VOORVOEGSEL + id_):
+        return None
+    al = _alinea_bij(_cursor_om(doc, bws.getByName(VOORVOEGSEL + id_).getAnchor()))
+    if anker_van(al) != id_:
+        return None
+    return _blok(al, id_)

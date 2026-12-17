@@ -530,6 +530,18 @@ function oaRtc(opdracht, a) {
         return { ok: true, waarde: cursor(doc) };
       case "ga-naar":
         return { ok: true, waarde: gaNaar(doc, a.id, a.kolom) };
+      case "snelle-stand": {
+        // Elke tik: het aantal alinea's en de cursor, in één aanroep.
+        let aantal = 0;
+        for (const _ of alineas(doc)) aantal++; // eslint-disable-line no-unused-vars
+        return { ok: true, waarde: { aantal, cursor: cursor(doc) } };
+      }
+      case "blok": {
+        const bws = doc.getBookmarks();
+        if (!bws.hasByName(VOORVOEGSEL + a.id)) return { ok: true, waarde: null };
+        const al = alineaBij(cursorOm(doc, bws.getByName(VOORVOEGSEL + a.id).getAnchor()));
+        return { ok: true, waarde: ankerVan(al) === a.id ? blok(al, a.id) : null };
+      }
       case "stijl-afdruk":
         return { ok: true, waarde: stijlAfdruk(doc) };
       case "ruim-op":
